@@ -15,13 +15,18 @@ from app.services import llm
 
 
 def _user(request: dict[str, Any]) -> str:
-    return "Normalize this teacher request:\n" + json.dumps(request, indent=2, default=str)
+    return "Normalize this teacher request:\n" + json.dumps(
+        request, separators=(",", ":"), default=str
+    )
 
 
 def normalize(request: dict[str, Any]) -> dict[str, Any]:
     if llm.enabled():
         return llm.generate_structured(
-            prompts.NORMALIZER_SYSTEM, _user(request), NormalizedRequest
+            prompts.NORMALIZER_SYSTEM,
+            _user(request),
+            NormalizedRequest,
+            agent_stage="normalizer",
         ).model_dump()
     return _fallback(request)
 

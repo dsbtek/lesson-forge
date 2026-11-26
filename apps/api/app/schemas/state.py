@@ -12,6 +12,7 @@ from typing import Any, TypedDict
 class LessonState(TypedDict, total=False):
     generation_id: str
     lesson_id: str
+    user_id: str
     request: dict[str, Any]
     evidence: list[dict[str, Any]]
     research: dict[str, Any]
@@ -21,6 +22,7 @@ class LessonState(TypedDict, total=False):
     review: dict[str, Any]
     validation: dict[str, Any]
     final_content: dict[str, Any]
+    llm_metrics: dict[str, Any]
     history: list[dict[str, Any]]
     revision: int
     repair_notes: list[str]

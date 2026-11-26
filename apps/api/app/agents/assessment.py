@@ -21,14 +21,17 @@ def _user(request: dict[str, Any], draft: dict[str, Any]) -> str:
         "Assessment type requested: "
         + json.dumps(request.get("assessment_type"))
         + "\n\nObjectives and sections to assess:\n"
-        + json.dumps(draft, indent=2, default=str)
+        + json.dumps(draft, separators=(",", ":"), default=str)
     )
 
 
 def assess(request: dict[str, Any], draft: dict[str, Any]) -> dict[str, Any]:
     if llm.enabled():
         return llm.generate_structured(
-            prompts.ASSESSMENT_SYSTEM, _user(request, draft), AssessmentResult
+            prompts.ASSESSMENT_SYSTEM,
+            _user(request, draft),
+            AssessmentResult,
+            agent_stage="assessment",
         ).model_dump()
     return _fallback(request, draft)
 

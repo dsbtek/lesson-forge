@@ -41,9 +41,14 @@ def _http_client():
     """Return a sync httpx client for OpenAI-compatible endpoints."""
     import httpx
 
-    headers = {"Content-Type": "application/json"}
+    headers = {
+        "Content-Type": "application/json",
+        "X-Memory-Mode": "off",
+    }
     if settings.ai_api_key:
         headers["Authorization"] = f"Bearer {settings.ai_api_key}"
+    if settings.ai_app_id:
+        headers["X-App-Id"] = settings.ai_app_id
     base_url = settings.ai_base_url.rstrip("/") + "/"
     return httpx.Client(
         base_url=base_url,

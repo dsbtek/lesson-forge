@@ -63,16 +63,20 @@ class Settings(BaseSettings):
     # ── LLM (local llama.cpp / Ollama) ────────────────────
     # Agents produce deterministic fallback output unless `llm_enabled` is true
     # AND the configured provider endpoint is set (`ai_base_url` for
-    # `openai_compat`, or `ollama_host` for `ollama`). See app/services/llm.py.
+    # `openai_compat`, or `ollama_host` for `ollama`). See app/services/llm.py
+    # and docs/model-integration.md for the 2048-token CPU harness rules.
     llm_enabled: bool = False
     llm_provider: str = "openai_compat"
     ai_base_url: str = "http://host.docker.internal:8080/v1"
     ai_api_key: str = "not-needed"
+    ai_app_id: str = "lesson-forge"
     ollama_host: str = "http://host.docker.internal:11434"
     llm_model: str = "qwen2.5-1.5b"
-    llm_max_tokens: int = 1024
-    llm_temperature: float = 0.4
+    llm_use_virtual_agents: bool = True
+    llm_max_tokens: int = 512
+    llm_temperature: float = 0.2
     llm_timeout: float = 120.0
+    llm_compaction_threshold: int = 1350
 
     # ── Reflection / repair loop (README §11) ─────────────
     quality_threshold: float = 0.8

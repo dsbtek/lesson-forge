@@ -22,13 +22,18 @@ def _user(state: dict[str, Any]) -> str:
         "differentiation": state.get("differentiation", {}),
         "assessment": state.get("assessment", {}),
     }
-    return "Review this lesson for quality:\n" + json.dumps(payload, indent=2, default=str)
+    return "Review this lesson for quality:\n" + json.dumps(
+        payload, separators=(",", ":"), default=str
+    )
 
 
 def review(state: dict[str, Any]) -> dict[str, Any]:
     if llm.enabled():
         return llm.generate_structured(
-            prompts.CRITIC_SYSTEM, _user(state), CriticReview
+            prompts.CRITIC_SYSTEM,
+            _user(state),
+            CriticReview,
+            agent_stage="critic",
         ).model_dump()
     return _fallback(state)
 

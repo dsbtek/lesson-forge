@@ -35,9 +35,22 @@ def _split_duration(total: int, n: int) -> list[int]:
 
 def _user(request: dict[str, Any], research: dict[str, Any], repair_notes: list[str] | None) -> str:
     total = int(request.get("duration_minutes", 60))
+    # Compact research payload to preserve token budget in the 2048-token window.
+    compact_research = {
+        "standards": [
+            {
+                "code": s.get("code"),
+                "description": (str(s.get("description") or ""))[:240],
+            }
+            for s in (research.get("standards") or [])[:5]
+        ],
+        "learning_requirements": (research.get("learning_requirements") or [])[:6],
+    }
     parts = [
-        "Design a lesson for this request:\n" + json.dumps(request, indent=2, default=str),
-        "Curriculum research:\n" + json.dumps(research, indent=2, default=str),
+        "Design a lesson for this request:\n"
+        + json.dumps(request, separators=(",", ":"), default=str),
+        "Curriculum research:\n"
+        + json.dumps(compact_research, separators=(",", ":"), default=str),
         f"Section durations MUST sum to exactly {total} minutes.",
     ]
     if repair_notes:
@@ -49,10 +62,16 @@ def design(
     request: dict[str, Any],
     research: dict[str, Any],
     repair_notes: list[str] | None = None,
+    *,
+    user_id: str | None = None,
 ) -> dict[str, Any]:
     if llm.enabled():
         return llm.generate_structured(
-            prompts.DESIGNER_SYSTEM, _user(request, research, repair_notes), DesignOutput
+            prompts.DESIGNER_SYSTEM,
+            _user(request, research, repair_notes),
+            DesignOutput,
+            agent_stage="designer",
+            user_id=user_id,
         ).model_dump()
     return _fallback(request, research)
 

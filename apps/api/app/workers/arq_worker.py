@@ -21,7 +21,7 @@ from sqlalchemy import func, select
 from app.config import settings
 from app.db.session import async_session_factory
 from app.graph import NODE_LABELS, get_graph
-from app.models import AgentEvent, GenerationRun, LessonVersion
+from app.models import AgentEvent, GenerationRun, Lesson, LessonVersion
 from app.rag import retrieval
 from app.schemas.events import EventType, StreamEvent
 from app.services.redis import arq_redis_settings, events_stream_key, get_redis
@@ -107,12 +107,16 @@ async def run_generation(ctx: dict, generation_id: str, request: dict[str, Any])
                     ),
                 )
 
+            lesson = await db.get(Lesson, run.lesson_id)
+            user_id = str(lesson.user_id) if lesson and lesson.user_id else ""
+
             graph = get_graph()
             initial: dict[str, Any] = {
                 "request": request,
                 "evidence": evidence,
                 "generation_id": generation_id,
                 "lesson_id": str(run.lesson_id),
+                "user_id": user_id,
                 "history": [],
                 "revision": run.revision,
             }
@@ -124,6 +128,15 @@ async def run_generation(ctx: dict, generation_id: str, request: dict[str, Any])
             # Allow the repair loop to revisit nodes without tripping the default
             # recursion limit (each revision replays design → … → validate).
             config = {"recursion_limit": settings.max_revisions * 10 + 10}
+
+            node_to_stage = {
+                "normalize": "normalizer",
+                "research": "researcher",
+                "design": "designer",
+                "differentiate": "differentiation",
+                "assess": "assessment",
+                "critic": "critic",
+            }
 
             async for update in graph.astream(initial, stream_mode="updates", config=config):
                 for node_name, partial in update.items():
@@ -164,6 +177,26 @@ async def run_generation(ctx: dict, generation_id: str, request: dict[str, Any])
                             ),
                         )
                     else:
+                        stage_key = node_to_stage.get(node_name)
+                        stage_metrics = (
+                            (partial or {}).get("llm_metrics", {}).get(stage_key)
+                            if stage_key
+                            else None
+                        )
+                        msg = f"{label} completed"
+                        if stage_metrics:
+                            model_name = stage_metrics.get("model", "")
+                            ctx_toks = stage_metrics.get("context_tokens", 0)
+                            recalled = stage_metrics.get("memories_recalled", 0)
+                            extras = [f"model={model_name}"] if model_name else []
+                            if ctx_toks:
+                                extras.append(f"ctx={ctx_toks}/2048 tok")
+                            if recalled:
+                                extras.append(f"memories={recalled}")
+                            if stage_metrics.get("repaired"):
+                                extras.append("json-repaired")
+                            if extras:
+                                msg = f"{label} completed ({', '.join(extras)})"
                         await _emit(
                             redis,
                             db,
@@ -172,8 +205,9 @@ async def run_generation(ctx: dict, generation_id: str, request: dict[str, Any])
                                 event=EventType.AGENT_COMPLETED,
                                 generation_id=generation_id,
                                 agent=label,
-                                message=f"{label} completed",
+                                message=msg,
                                 progress=progress,
+                                data=stage_metrics or {},
                             ),
                         )
 

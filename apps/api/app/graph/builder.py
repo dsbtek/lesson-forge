@@ -16,6 +16,7 @@ routes through ``repair`` back to the designer for another attempt.
 from __future__ import annotations
 
 from functools import lru_cache
+from typing import Any
 
 # pyrefly: ignore[missing-import]
 from langgraph.graph import END, START, StateGraph
@@ -32,6 +33,7 @@ from app.agents import (
 )
 from app.config import settings
 from app.schemas.state import LessonState
+from app.services import llm
 
 # Ordered node keys with friendly labels (used for progress events).
 NODE_LABELS: dict[str, str] = {
@@ -47,27 +49,52 @@ NODE_LABELS: dict[str, str] = {
 }
 
 
+def _record_metrics(state: LessonState, stage: str) -> dict[str, Any]:
+    metrics = dict(state.get("llm_metrics") or {})
+    if llm.enabled():
+        telemetry = llm.get_last_telemetry()
+        if telemetry:
+            metrics[stage] = telemetry
+    return metrics
+
+
 def _node_normalize(state: LessonState) -> dict:
-    return {"request": normalizer.normalize(state.get("request", {})), "status": "normalized"}
+    req = normalizer.normalize(state.get("request", {}))
+    return {
+        "request": req,
+        "status": "normalized",
+        "llm_metrics": _record_metrics(state, "normalizer"),
+    }
 
 
 def _node_research(state: LessonState) -> dict:
     # Evidence is retrieved by the worker (async) and injected into the initial
     # state; offline / RAG-disabled runs pass no evidence and the researcher falls back.
-    return {"research": researcher.research(state["request"], state.get("evidence") or [])}
+    res = researcher.research(state["request"], state.get("evidence") or [])
+    return {
+        "research": res,
+        "llm_metrics": _record_metrics(state, "researcher"),
+    }
 
 
 def _node_design(state: LessonState) -> dict:
+    draft = designer.design(
+        state["request"],
+        state.get("research", {}),
+        state.get("repair_notes"),
+        user_id=state.get("user_id"),
+    )
     return {
-        "draft": designer.design(
-            state["request"], state.get("research", {}), state.get("repair_notes")
-        )
+        "draft": draft,
+        "llm_metrics": _record_metrics(state, "designer"),
     }
 
 
 def _node_differentiate(state: LessonState) -> dict:
+    diff = differentiation.differentiate(state["request"], state.get("draft", {}))
     return {
-        "differentiation": differentiation.differentiate(state["request"], state.get("draft", {}))
+        "differentiation": diff,
+        "llm_metrics": _record_metrics(state, "differentiation"),
     }
 
 
@@ -76,11 +103,18 @@ def _node_assess(state: LessonState) -> dict:
     # Assign stable IDs regardless of provider so objectives can be linked to them.
     for i, item in enumerate(result.get("assessments", []), start=1):
         item["id"] = f"assessment-{i}"
-    return {"assessment": result}
+    return {
+        "assessment": result,
+        "llm_metrics": _record_metrics(state, "assessment"),
+    }
 
 
 def _node_critic(state: LessonState) -> dict:
-    return {"review": critic.review(state)}
+    rev = critic.review(state)
+    return {
+        "review": rev,
+        "llm_metrics": _record_metrics(state, "critic"),
+    }
 
 
 def _node_validate(state: LessonState) -> dict:
@@ -142,11 +176,11 @@ def build_graph():
     g.add_edge(START, "normalize")
     g.add_edge("normalize", "research")
     g.add_edge("research", "design")
-    # Fan out: differentiation and assessment run from the shared draft.
+    # Serialize LLM stages on CPU (docs/model-integration.md §5.1):
+    # differentiate and assess both read from the shared draft and write
+    # independent keys before the critic runs, without splitting CPU memory bandwidth.
     g.add_edge("design", "differentiate")
-    g.add_edge("design", "assess")
-    # Fan in: the critic waits for both.
-    g.add_edge("differentiate", "critic")
+    g.add_edge("differentiate", "assess")
     g.add_edge("assess", "critic")
     g.add_edge("critic", "validate")
     # Reflection loop: repair routes back to the designer; otherwise finalize.

@@ -43,7 +43,26 @@ def test_graph_section_durations_sum_to_total():
 
 def test_graph_fan_out_populated_both_branches():
     result = get_graph().invoke({"request": _request()})
-    # Both parallel branches must have written to state before the critic ran.
+    # Both differentiate and assess stages must have written to state before the critic ran.
     assert result["final_content"]["assessments"], "assessment branch empty"
     differentiation = result["final_content"]["differentiation"]
     assert any(differentiation.values()), "differentiation branch empty"
+
+
+def test_graph_executes_llm_stages_sequentially():
+    # Per docs/model-integration.md §5.1, CPU LLM stages must run sequentially:
+    # normalize -> research -> design -> differentiate -> assess -> critic -> validate -> finalize
+    steps = [
+        list(update.keys())[0]
+        for update in get_graph().stream({"request": _request()}, stream_mode="updates")
+    ]
+    assert steps == [
+        "normalize",
+        "research",
+        "design",
+        "differentiate",
+        "assess",
+        "critic",
+        "validate",
+        "finalize",
+    ]

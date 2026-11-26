@@ -152,7 +152,9 @@ export default function AgentPipelineTracker({
             if (ev.agent) {
               setCompletedSteps((prev) => new Set([...prev, ev.agent!]));
             }
-            appendLog(`[${timestamp}] ✓ ${ev.agent || "Agent"} completed`);
+            appendLog(
+              `[${timestamp}] ✓ ${ev.message || `${ev.agent || "Agent"} completed`}`
+            );
             break;
           case "retrieval.started":
             appendLog(`[${timestamp}] 📚 Querying hybrid RAG standards knowledge base…`);

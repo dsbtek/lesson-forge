@@ -18,16 +18,19 @@ from app.services import llm
 def _user(request: dict[str, Any], draft: dict[str, Any]) -> str:
     return (
         "Learner profiles: "
-        + json.dumps(request.get("learner_profiles", []))
+        + json.dumps(request.get("learner_profiles", []), separators=(",", ":"))
         + "\n\nLesson draft:\n"
-        + json.dumps(draft, indent=2, default=str)
+        + json.dumps(draft, separators=(",", ":"), default=str)
     )
 
 
 def differentiate(request: dict[str, Any], draft: dict[str, Any]) -> dict[str, Any]:
     if llm.enabled():
         return llm.generate_structured(
-            prompts.DIFFERENTIATION_SYSTEM, _user(request, draft), DifferentiationResult
+            prompts.DIFFERENTIATION_SYSTEM,
+            _user(request, draft),
+            DifferentiationResult,
+            agent_stage="differentiation",
         ).model_dump()
     return _fallback(request, draft)
 
