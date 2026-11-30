@@ -4,7 +4,6 @@ import React, { Suspense, useCallback, useEffect, useRef, useState } from "react
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
-  BOARD_COLORS,
   drawStrokesOnCanvas,
   getBoardWsUrl,
   type BoardStroke,
@@ -17,6 +16,25 @@ import {
   UndoIcon,
 } from "@/components/Icons";
 
+// On paper (/pad) we render dark ink; over the dark glass studio (/studio)
+// primary ink ("#FFFFFF") renders as luminous white chalk.
+const PAPER_INKS = [
+  { name: "Ink Black (Chalk White on Glass)", wsColor: "#FFFFFF", paperColor: "#0F172A" },
+  { name: "Royal Blue", wsColor: "#38BDF8", paperColor: "#1D4ED8" },
+  { name: "Forest Green", wsColor: "#34D399", paperColor: "#047857" },
+  { name: "Warm Amber", wsColor: "#FBBF24", paperColor: "#D97706" },
+  { name: "Crimson Red", wsColor: "#FB7185", paperColor: "#E11D48" },
+];
+
+function toPaperStrokes(strokes: BoardStroke[]): BoardStroke[] {
+  return strokes.map((s) => {
+    const match = PAPER_INKS.find(
+      (ink) => ink.wsColor.toLowerCase() === (s.color || "").toLowerCase(),
+    );
+    return match ? { ...s, color: match.paperColor } : s;
+  });
+}
+
 function PadInner() {
   const searchParams = useSearchParams();
   const initialRoom = (searchParams.get("room") || "").trim().toUpperCase();
@@ -27,10 +45,14 @@ function PadInner() {
   const [wsError, setWsError] = useState<string | null>(null);
   const [studioCount, setStudioCount] = useState(0);
 
-  const [color, setColor] = useState(BOARD_COLORS[0].value);
+  const [selectedInkIdx, setSelectedInkIdx] = useState(0);
   const [width, setWidth] = useState(4);
   const [activeCue, setActiveCue] = useState<LessonCue | null>(null);
+  const [isPortrait, setIsPortrait] = useState(false);
+  const [hideRotateHint, setHideRotateHint] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
 
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const strokesRef = useRef<BoardStroke[]>([]);
@@ -45,13 +67,28 @@ function PadInner() {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     drawStrokesOnCanvas(
       ctx,
-      strokesRef.current,
+      toPaperStrokes(strokesRef.current),
       { x: 0, y: 0, w: canvas.width, h: canvas.height },
-      { glow: true, scaleWidth: canvas.width / 1280 },
+      { glow: false, scaleWidth: canvas.width / 1280 },
     );
   }, []);
 
-  // Resize canvas to crisp device pixel ratio inside 16:9 container
+  // Track portrait vs landscape orientation
+  useEffect(() => {
+    const checkOrientation = () => {
+      setIsPortrait(window.innerHeight > window.innerWidth);
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    checkOrientation();
+    window.addEventListener("resize", checkOrientation);
+    document.addEventListener("fullscreenchange", checkOrientation);
+    return () => {
+      window.removeEventListener("resize", checkOrientation);
+      document.removeEventListener("fullscreenchange", checkOrientation);
+    };
+  }, []);
+
+  // Resize canvas to crisp device pixel ratio
   useEffect(() => {
     const syncSize = () => {
       const canvas = canvasRef.current;
@@ -63,8 +100,13 @@ function PadInner() {
       redraw();
     };
     syncSize();
+    const ro = new ResizeObserver(syncSize);
+    if (canvasRef.current) ro.observe(canvasRef.current);
     window.addEventListener("resize", syncSize);
-    return () => window.removeEventListener("resize", syncSize);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", syncSize);
+    };
   }, [redraw]);
 
   // WebSocket connection
@@ -145,6 +187,22 @@ function PadInner() {
     }
   };
 
+  const toggleLandscapeFullscreen = async () => {
+    try {
+      if (!document.fullscreenElement && containerRef.current?.requestFullscreen) {
+        await containerRef.current.requestFullscreen();
+        const orient = screen.orientation as unknown as { lock?: (o: string) => Promise<void> };
+        if (orient?.lock) {
+          await orient.lock("landscape").catch(() => {});
+        }
+      } else if (document.fullscreenElement && document.exitFullscreen) {
+        await document.exitFullscreen();
+      }
+    } catch {
+      // Orientation lock not supported on all mobile browsers (e.g. iOS Safari)
+    }
+  };
+
   const toNormalized = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     const x = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
@@ -161,10 +219,11 @@ function PadInner() {
         ? crypto.randomUUID()
         : `s-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
+    const wsColor = PAPER_INKS[selectedInkIdx]?.wsColor || "#FFFFFF";
     drawingStrokeIdRef.current = strokeId;
     strokesRef.current.push({
       id: strokeId,
-      color,
+      color: wsColor,
       width,
       points: [{ x, y }],
     });
@@ -173,7 +232,7 @@ function PadInner() {
     sendWs({
       type: "stroke_start",
       stroke_id: strokeId,
-      color,
+      color: wsColor,
       width,
       x,
       y,
@@ -202,88 +261,113 @@ function PadInner() {
   };
 
   return (
-    <div className="flex h-dvh w-screen flex-col bg-slate-950 text-slate-100 select-none overflow-hidden">
-      {/* Compact Top Control Bar */}
-      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/90 bg-slate-900/90 px-3 py-2">
-        <div className="flex items-center gap-2">
+    <div
+      ref={containerRef}
+      className="flex h-dvh w-screen flex-col bg-stone-200 text-slate-900 select-none overflow-hidden"
+    >
+      {/* Ultra-slim Top Bar */}
+      <header className="flex items-center justify-between gap-2 border-b border-stone-300/80 bg-stone-100/95 px-2.5 py-1.5">
+        <div className="flex items-center gap-1.5 min-w-0">
           <Link
             href="/"
-            className="rounded-lg border border-slate-700 bg-slate-800 p-1.5 text-slate-300 hover:bg-slate-700"
+            className="rounded-lg border border-stone-300 bg-white p-1 text-slate-700 hover:bg-stone-50"
             title="Back to LessonForge"
           >
-            <ArrowLeftIcon className="h-4 w-4" />
+            <ArrowLeftIcon className="h-3.5 w-3.5" />
           </Link>
-          <span className="text-xs font-bold tracking-tight text-white">
-            Glass Pad
-          </span>
           <span
-            className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
               connected
-                ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
-                : "bg-rose-500/15 text-rose-300 border border-rose-500/30"
+                ? "bg-emerald-100 text-emerald-800 border border-emerald-300"
+                : "bg-rose-100 text-rose-800 border border-rose-300"
             }`}
           >
             <span
               className={`h-1.5 w-1.5 rounded-full ${
-                connected ? "bg-emerald-400" : "bg-rose-400"
+                connected ? "bg-emerald-600" : "bg-rose-600"
               }`}
             />
             {connected
               ? studioCount > 0
-                ? `Studio Live (${studioCount})`
-                : "Waiting for Studio"
-              : "Disconnected"}
+                ? `Live (${studioCount})`
+                : "Ready"
+              : "Offline"}
           </span>
+
+          {activeCue && (
+            <span className="hidden sm:inline truncate max-w-xs text-[11px] font-medium text-slate-600 ml-1">
+              <strong className="text-amber-700">{activeCue.title}:</strong> {activeCue.body}
+            </span>
+          )}
         </div>
 
-        {/* Room Joiner */}
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            setRoomId(roomInput.trim().toUpperCase() || "STUDIO");
-          }}
-          className="flex items-center gap-1.5"
-        >
-          <input
-            type="text"
-            value={roomInput}
-            onChange={(e) => setRoomInput(e.target.value.toUpperCase())}
-            maxLength={10}
-            aria-label="Room code"
-            className="w-24 rounded-lg border border-slate-700 bg-slate-800 px-2 py-1 font-mono text-xs font-bold uppercase text-white focus:border-forge-400 focus:outline-none"
-          />
-          <button
-            type="submit"
-            className="rounded-lg bg-forge-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-forge-500"
+        <div className="flex items-center gap-1.5 shrink-0">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              setRoomId(roomInput.trim().toUpperCase() || "STUDIO");
+            }}
+            className="flex items-center gap-1"
           >
-            Join
+            <input
+              type="text"
+              value={roomInput}
+              onChange={(e) => setRoomInput(e.target.value.toUpperCase())}
+              maxLength={10}
+              aria-label="Room code"
+              className="w-20 rounded-md border border-stone-300 bg-white px-2 py-0.5 font-mono text-[11px] font-bold uppercase text-slate-900 focus:border-forge-500 focus:outline-none"
+            />
+            <button
+              type="submit"
+              className="rounded-md bg-slate-900 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-forge-700"
+            >
+              Join
+            </button>
+          </form>
+
+          <button
+            type="button"
+            onClick={toggleLandscapeFullscreen}
+            className="rounded-md border border-stone-300 bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-700 hover:bg-stone-50"
+            title="Toggle Landscape Fullscreen"
+          >
+            {isFullscreen ? "Exit Full" : "Fullscreen"}
           </button>
-        </form>
+        </div>
       </header>
 
-      {/* Active Lesson Cue Strip (synced from Studio) */}
       {wsError && (
-        <div className="border-b border-rose-500/30 bg-rose-950/60 px-4 py-1.5 text-[11px] text-rose-200 font-mono truncate">
+        <div className="border-b border-rose-300 bg-rose-50 px-3 py-1 text-[10px] text-rose-800 font-mono truncate">
           WS Error: {wsError}
         </div>
       )}
-      {activeCue && (
-        <div className="border-b border-slate-800 bg-slate-900/60 px-4 py-1.5 text-xs flex items-center justify-between gap-2">
-          <div className="truncate">
-            <span className="font-bold text-amber-400 mr-2">{activeCue.title}:</span>
-            <span className="text-slate-300">{activeCue.body}</span>
-          </div>
-          {activeCue.total_sections ? (
-            <span className="shrink-0 font-mono text-[10px] text-slate-400">
-              {(activeCue.section_index ?? 0) + 1}/{activeCue.total_sections}
-            </span>
-          ) : null}
+
+      {isPortrait && !hideRotateHint && (
+        <div className="flex items-center justify-between bg-amber-50 border-b border-amber-200 px-3 py-1 text-[11px] text-amber-900">
+          <span>Rotate phone to <strong>landscape</strong> for full 16:9 paper view.</span>
+          <button
+            type="button"
+            onClick={() => setHideRotateHint(true)}
+            className="ml-2 font-bold text-amber-700"
+          >
+            ✕
+          </button>
         </div>
       )}
 
-      {/* 16:9 Writing Canvas Area */}
-      <main className="flex flex-1 items-center justify-center p-2 sm:p-4 overflow-hidden">
-        <div className="relative aspect-video w-full max-h-full max-w-5xl rounded-2xl border border-slate-700/80 bg-slate-900/90 studio-grid shadow-2xl overflow-hidden">
+      {/* Full-Screen Paper Canvas */}
+      <main className="relative flex flex-1 items-center justify-center p-1 sm:p-2 overflow-hidden">
+        <div
+          className="relative aspect-video h-full max-h-full w-auto max-w-full rounded-xl border border-stone-300 bg-[#FCFBF7] shadow-lg overflow-hidden"
+          style={{
+            backgroundImage:
+              "radial-gradient(rgba(120, 113, 108, 0.22) 1px, transparent 1px)",
+            backgroundSize: "22px 22px",
+          }}
+        >
+          {/* Subtle notebook margin line */}
+          <div className="pointer-events-none absolute inset-y-0 left-8 w-px bg-rose-200/70" />
+
           <canvas
             ref={canvasRef}
             onPointerDown={handlePointerDown}
@@ -292,77 +376,79 @@ function PadInner() {
             onPointerCancel={handlePointerUp}
             className="h-full w-full touch-none cursor-crosshair"
           />
-          <div className="pointer-events-none absolute bottom-2 right-3 font-mono text-[10px] text-slate-500">
-            16:9 Board · Room {roomId}
+
+          <div className="pointer-events-none absolute bottom-1.5 right-2.5 font-mono text-[10px] text-stone-400">
+            Paper · {roomId}
           </div>
         </div>
       </main>
 
-      {/* Bottom Floating Ink & Command Toolbar */}
-      <footer className="border-t border-slate-800/90 bg-slate-900/95 px-3 py-2.5">
-        <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-3">
+      {/* Slim Floating Pen & Paper Controls */}
+      <footer className="border-t border-stone-300/80 bg-stone-100/95 px-2.5 py-1.5">
+        <div className="mx-auto flex max-w-4xl items-center justify-between gap-2">
           {/* Ink Colors */}
           <div className="flex items-center gap-2">
-            {BOARD_COLORS.map((c) => (
+            {PAPER_INKS.map((ink, idx) => (
               <button
-                key={c.value}
+                key={ink.name}
                 type="button"
-                aria-label={c.name}
-                onClick={() => setColor(c.value)}
-                style={{ backgroundColor: c.value }}
-                className={`h-7 w-7 rounded-full transition ${
-                  color === c.value
-                    ? "ring-2 ring-white ring-offset-2 ring-offset-slate-900 scale-110"
+                aria-label={ink.name}
+                onClick={() => setSelectedInkIdx(idx)}
+                style={{ backgroundColor: ink.paperColor }}
+                className={`h-6 w-6 rounded-full transition ${
+                  selectedInkIdx === idx
+                    ? "ring-2 ring-slate-900 ring-offset-2 ring-offset-stone-100 scale-110"
                     : "opacity-75 hover:opacity-100"
                 }`}
               />
             ))}
           </div>
 
-          {/* Stroke Widths */}
-          <div className="flex items-center gap-1.5 rounded-xl bg-slate-800 p-1">
+          {/* Pen Widths */}
+          <div className="flex items-center gap-1 rounded-lg bg-stone-200/80 p-0.5">
             {[3, 6, 10].map((w) => (
               <button
                 key={w}
                 type="button"
                 onClick={() => setWidth(w)}
-                className={`flex h-7 w-8 items-center justify-center rounded-lg transition ${
-                  width === w ? "bg-slate-600" : "hover:bg-slate-700"
+                className={`flex h-6 w-7 items-center justify-center rounded-md transition ${
+                  width === w ? "bg-white shadow-2xs" : "hover:bg-stone-300/60"
                 }`}
-                title={`Stroke width ${w}`}
+                title={`Pen width ${w}`}
               >
                 <span
-                  className="rounded-full bg-white"
-                  style={{ width: w + 3, height: w + 3 }}
+                  className="rounded-full bg-slate-900"
+                  style={{ width: w + 2, height: w + 2 }}
                 />
               </button>
             ))}
           </div>
 
           {/* Undo / Redo / Clear */}
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1">
             <button
               type="button"
               onClick={() => sendWs({ type: "undo" })}
-              className="inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700"
+              className="inline-flex items-center gap-1 rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-stone-50"
             >
-              <UndoIcon className="h-4 w-4" />
-              Undo
+              <UndoIcon className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Undo</span>
             </button>
             <button
               type="button"
               onClick={() => sendWs({ type: "redo" })}
-              className="inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700"
+              className="inline-flex items-center gap-1 rounded-lg border border-stone-300 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-stone-50"
+              aria-label="Redo"
             >
-              <RedoIcon className="h-4 w-4" />
+              <RedoIcon className="h-3.5 w-3.5" />
             </button>
             <button
               type="button"
               onClick={() => sendWs({ type: "clear" })}
-              className="inline-flex items-center gap-1 rounded-xl border border-rose-500/30 bg-rose-500/15 px-3 py-1.5 text-xs font-semibold text-rose-300 hover:bg-rose-500/25"
+              className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-100"
             >
-              <TrashIcon className="h-4 w-4" />
-              Clear
+              <TrashIcon className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Clear</span>
             </button>
           </div>
         </div>
@@ -375,8 +461,8 @@ export default function PadPage() {
   return (
     <Suspense
       fallback={
-        <div className="flex h-screen items-center justify-center bg-slate-950 text-slate-400 text-sm">
-          Loading Glass Pad…
+        <div className="flex h-screen items-center justify-center bg-stone-100 text-slate-500 text-sm">
+          Loading Paper Pad…
         </div>
       }
     >
