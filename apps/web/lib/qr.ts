@@ -240,18 +240,20 @@ export function encodeQrMatrix(text: string): number[][] {
     }
   }
 
-  // Write format info for mask 0
+  // Write format info for mask 0 (ISO/IEC 18004: bit 14 is MSB at (8,0) & (n-1,8), bit 0 is LSB at (0,8) & (8,n-1))
   const fmt = FORMAT_L[0];
   for (let i = 0; i < 15; i++) {
     const bit = (fmt >> i) & 1;
-    if (i < 6) grid[8][i] = bit;
-    else if (i === 6) grid[8][7] = bit;
+    // Copy 1: around top-left finder
+    if (i <= 5) grid[i][8] = bit;
+    else if (i === 6) grid[7][8] = bit;
     else if (i === 7) grid[8][8] = bit;
-    else if (i === 8) grid[7][8] = bit;
-    else grid[14 - i][8] = bit;
+    else if (i === 8) grid[8][7] = bit;
+    else grid[8][14 - i] = bit;
 
-    if (i < 8) grid[n - 1 - i][8] = bit;
-    else grid[8][n - 15 + i] = bit;
+    // Copy 2: bottom-left vertical (bits 14..8) + top-right horizontal (bits 7..0)
+    if (i <= 7) grid[8][n - 1 - i] = bit;
+    else grid[n - 1 - (14 - i)][8] = bit;
   }
 
   return grid;
@@ -260,7 +262,7 @@ export function encodeQrMatrix(text: string): number[][] {
 export function qrToSvgDataUrl(text: string): string {
   const matrix = encodeQrMatrix(text);
   const n = matrix.length;
-  const quiet = 2;
+  const quiet = 4;
   const total = n + quiet * 2;
   let rects = "";
   for (let r = 0; r < n; r++) {
