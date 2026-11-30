@@ -58,6 +58,43 @@ def _user(request: dict[str, Any], research: dict[str, Any], repair_notes: list[
     return "\n\n".join(parts)
 
 
+def _reconcile_durations(draft: dict[str, Any], total: int) -> dict[str, Any]:
+    """Ensure section durations sum to ``total`` and all sections/objectives
+    have stable IDs so minor 1.5B arithmetic or ID omissions do not force a full
+    multi-agent repair loop on CPU.
+    """
+    for idx, obj in enumerate(draft.get("objectives") or [], start=1):
+        if not obj.get("id"):
+            obj["id"] = f"obj-{idx}"
+    sections = draft.get("sections") or []
+    for idx, sec in enumerate(sections, start=1):
+        if not sec.get("id"):
+            sec["id"] = f"sec-{idx}"
+    if not sections or total <= 0:
+        return draft
+    current = sum(max(0, int(s.get("duration_minutes", 0))) for s in sections)
+    if current == total:
+        return draft
+    if current <= 0:
+        for s, dur in zip(sections, _split_duration(total, len(sections)), strict=True):
+            s["duration_minutes"] = dur
+        return draft
+    # Scale proportionally and place any rounding remainder on the longest section.
+    scaled = [
+        max(1, int(round(int(s.get("duration_minutes", 1)) * total / current)))
+        for s in sections
+    ]
+    diff = total - sum(scaled)
+    longest_idx = max(range(len(scaled)), key=lambda i: scaled[i])
+    if scaled[longest_idx] + diff >= 1:
+        scaled[longest_idx] += diff
+    else:
+        scaled = _split_duration(total, len(sections))
+    for s, dur in zip(sections, scaled, strict=True):
+        s["duration_minutes"] = dur
+    return draft
+
+
 def design(
     request: dict[str, Any],
     research: dict[str, Any],
@@ -66,13 +103,15 @@ def design(
     user_id: str | None = None,
 ) -> dict[str, Any]:
     if llm.enabled():
-        return llm.generate_structured(
+        total = int(request.get("duration_minutes", 60))
+        out = llm.generate_structured(
             prompts.DESIGNER_SYSTEM,
             _user(request, research, repair_notes),
             DesignOutput,
             agent_stage="designer",
             user_id=user_id,
         ).model_dump()
+        return _reconcile_durations(out, total)
     return _fallback(request, research)
 
 

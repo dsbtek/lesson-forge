@@ -34,7 +34,7 @@ services:
     image: redis:7-alpine
     command: ["redis-server", "--appendonly", "yes"]
     ports:
-      - "6379:6379"
+      - "${REDIS_HOST_PORT:-6380}:6379"
     volumes:
       - redisdata:/data
     healthcheck:
@@ -85,6 +85,7 @@ services:
     command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
     environment:
       RUN_MIGRATIONS: "1"   # api owns schema migrations
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-forge}:${POSTGRES_PASSWORD:-forge}@${POSTGRES_HOST:-host.docker.internal}:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-lessonforge}
     env_file:
       - .env
     ports:
@@ -111,6 +112,7 @@ services:
     command: ["arq", "app.workers.arq_worker.WorkerSettings"]
     environment:
       RUN_MIGRATIONS: "0"   # worker never migrates
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-forge}:${POSTGRES_PASSWORD:-forge}@${POSTGRES_HOST:-host.docker.internal}:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-lessonforge}
     env_file:
       - .env
     volumes:

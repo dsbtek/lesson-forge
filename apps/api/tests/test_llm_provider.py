@@ -181,13 +181,13 @@ def test_stage_routing_selects_virtual_agent_and_token_budget(monkeypatch):
 
     norm_profile = llm.resolve_stage_profile("normalizer")
     assert norm_profile.model == "json-extractor"
-    assert norm_profile.max_tokens == 220
+    assert norm_profile.max_tokens == 160
     assert norm_profile.temperature == 0.0
     assert norm_profile.memory_mode == "off"
 
     des_profile = llm.resolve_stage_profile("designer")
     assert des_profile.model == "qwen2.5-1.5b"
-    assert des_profile.max_tokens == 640
+    assert des_profile.max_tokens == 448
     assert des_profile.temperature == 0.2
     assert des_profile.memory_mode == "read_only"
 

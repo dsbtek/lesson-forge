@@ -53,37 +53,37 @@ class StageProfile:
 STAGE_PROFILES: dict[str, StageProfile] = {
     "normalizer": StageProfile(
         model="json-extractor",
-        max_tokens=220,
+        max_tokens=160,
         temperature=0.0,
         memory_mode="off",
     ),
     "researcher": StageProfile(
         model="json-extractor",
-        max_tokens=384,
+        max_tokens=256,
         temperature=0.0,
         memory_mode="off",
     ),
     "designer": StageProfile(
         model="qwen2.5-1.5b",
-        max_tokens=640,
+        max_tokens=448,
         temperature=0.2,
         memory_mode="read_only",
     ),
     "differentiation": StageProfile(
         model="json-extractor",
-        max_tokens=320,
+        max_tokens=220,
         temperature=0.2,
         memory_mode="off",
     ),
     "assessment": StageProfile(
         model="json-extractor",
-        max_tokens=384,
+        max_tokens=256,
         temperature=0.2,
         memory_mode="off",
     ),
     "critic": StageProfile(
         model="json-extractor",
-        max_tokens=256,
+        max_tokens=180,
         temperature=0.0,
         memory_mode="off",
     ),

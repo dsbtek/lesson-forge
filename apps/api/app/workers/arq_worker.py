@@ -11,6 +11,7 @@ No LLM calls happen yet — the graph nodes are deterministic stubs.
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from datetime import UTC, datetime
 from typing import Any
@@ -137,6 +138,28 @@ async def run_generation(ctx: dict, generation_id: str, request: dict[str, Any])
                 "assess": "assessment",
                 "critic": "critic",
             }
+            next_node_map = {
+                "normalize": "research",
+                "research": "design",
+                "design": "differentiate",
+                "differentiate": "assess",
+                "assess": "critic",
+                "critic": "validate",
+                "repair": "design",
+            }
+
+            await _emit(
+                redis,
+                db,
+                generation_id,
+                StreamEvent(
+                    event=EventType.AGENT_STARTED,
+                    generation_id=generation_id,
+                    agent=NODE_LABELS["normalize"],
+                    message=f"{NODE_LABELS['normalize']} started",
+                    progress=5,
+                ),
+            )
 
             async for update in graph.astream(initial, stream_mode="updates", config=config):
                 for node_name, partial in update.items():
@@ -211,6 +234,22 @@ async def run_generation(ctx: dict, generation_id: str, request: dict[str, Any])
                             ),
                         )
 
+                    next_node = next_node_map.get(node_name)
+                    if next_node and next_node in NODE_LABELS:
+                        next_label = NODE_LABELS[next_node]
+                        await _emit(
+                            redis,
+                            db,
+                            generation_id,
+                            StreamEvent(
+                                event=EventType.AGENT_STARTED,
+                                generation_id=generation_id,
+                                agent=next_label,
+                                message=f"{next_label} started",
+                                progress=progress,
+                            ),
+                        )
+
             validation = final_state.get("validation", {})
             if not validation.get("valid", True):
                 await _emit(
@@ -258,9 +297,14 @@ async def run_generation(ctx: dict, generation_id: str, request: dict[str, Any])
             )
             return {"status": "completed", "lesson_version_id": str(version.id)}
 
-        except Exception as exc:  # noqa: BLE001 - surface any failure to the client
+        except (Exception, asyncio.CancelledError) as exc:  # noqa: BLE001
+            err_msg = (
+                "Generation timed out or was cancelled on worker"
+                if isinstance(exc, asyncio.CancelledError)
+                else str(exc)
+            )
             run.status = "failed"
-            run.error = str(exc)[:2000]
+            run.error = err_msg[:2000]
             run.completed_at = datetime.now(UTC)
             await db.commit()
             await _emit(
@@ -270,8 +314,8 @@ async def run_generation(ctx: dict, generation_id: str, request: dict[str, Any])
                 StreamEvent(
                     event=EventType.GENERATION_FAILED,
                     generation_id=generation_id,
-                    message=f"Generation failed: {exc}",
-                    data={"error": str(exc)},
+                    message=f"Generation failed: {err_msg}",
+                    data={"error": err_msg},
                 ),
             )
             raise
@@ -294,3 +338,5 @@ class WorkerSettings:
     redis_settings = arq_redis_settings()
     on_startup = on_startup
     on_shutdown = on_shutdown
+    # Multi-stage CPU llama.cpp pipelines need >300s (ARQ's default) when under load.
+    job_timeout = 900

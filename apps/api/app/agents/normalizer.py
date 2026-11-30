@@ -20,7 +20,20 @@ def _user(request: dict[str, Any]) -> str:
     )
 
 
+def _is_already_structured(request: dict[str, Any]) -> bool:
+    """True when the request already contains canonical form fields from LessonRequest."""
+    return bool(
+        str(request.get("grade", "")).strip()
+        and str(request.get("subject", "")).strip()
+        and str(request.get("topic", "")).strip()
+        and int(request.get("duration_minutes", 0) or 0) > 0
+    )
+
+
 def normalize(request: dict[str, Any]) -> dict[str, Any]:
+    # Fast-path structured form inputs to save a 30s CPU LLM roundtrip.
+    if _is_already_structured(request):
+        return _fallback(request)
     if llm.enabled():
         return llm.generate_structured(
             prompts.NORMALIZER_SYSTEM,

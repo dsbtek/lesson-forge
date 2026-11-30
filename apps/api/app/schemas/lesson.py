@@ -28,20 +28,20 @@ class LessonRequest(BaseModel):
 
 # ── Structured lesson pieces (output contract) ────────────────
 class StandardRef(BaseModel):
-    code: str
+    code: str = ""
     description: str | None = None
     evidence: list[str] = Field(default_factory=list)
 
 
 class Objective(BaseModel):
-    id: str
-    text: str
+    id: str = ""
+    text: str = ""
     assessment_ids: list[str] = Field(default_factory=list)
 
 
 class LessonSection(BaseModel):
-    id: str
-    title: str
+    id: str = ""
+    title: str = ""
     duration_minutes: int = 0
     teacher_actions: list[str] = Field(default_factory=list)
     student_actions: list[str] = Field(default_factory=list)
@@ -55,8 +55,8 @@ class Differentiation(BaseModel):
 
 
 class Assessment(BaseModel):
-    id: str
-    type: str
+    id: str = ""
+    type: str = "formative"
     questions: list[str] = Field(default_factory=list)
     success_criteria: list[str] = Field(default_factory=list)
 
@@ -64,7 +64,7 @@ class Assessment(BaseModel):
 class ReviewIssue(BaseModel):
     severity: Literal["low", "medium", "high"] = "medium"
     field: str | None = None
-    issue: str
+    issue: str = ""
     recommendation: str | None = None
 
 
