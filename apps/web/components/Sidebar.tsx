@@ -181,7 +181,9 @@ export default function Sidebar({
 
   return (
     <>
-      <div className="hidden lg:block lg:shrink-0 no-print">{aside}</div>
+      <div className="hidden lg:block lg:sticky lg:top-0 lg:h-screen lg:shrink-0 no-print">
+        {aside}
+      </div>
 
       {open && (
         <div className="fixed inset-0 z-40 flex lg:hidden no-print">
