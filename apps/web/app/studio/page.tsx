@@ -18,6 +18,7 @@ import {
   type BoardStroke,
   type LessonCue,
 } from "@/lib/board";
+import { qrToSvgDataUrl } from "@/lib/qr";
 import {
   ArrowLeftIcon,
   BookOpenIcon,
@@ -42,6 +43,7 @@ function StudioInner() {
   const [padCount, setPadCount] = useState(0);
   const [scrollPage, setScrollPage] = useState(1);
   const [copiedUrl, setCopiedUrl] = useState(false);
+  const [envPadUrl, setEnvPadUrl] = useState<string>("");
 
   // Camera & Compositor state
   const [cameraActive, setCameraActive] = useState(false);
@@ -77,6 +79,18 @@ function StudioInner() {
   const wsRef = useRef<WebSocket | null>(null);
   const strokesRef = useRef<BoardStroke[]>([]);
   const scrollYRef = useRef<number>(0);
+
+  // Fetch NEXT_MOBILE_PAD_URL from server runtime config
+  useEffect(() => {
+    fetch("/api/pad-config")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.mobilePadUrl) {
+          setEnvPadUrl(String(data.mobilePadUrl).trim());
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   // Sync roomId to URL query string so refreshes keep the same room
   useEffect(() => {
@@ -415,10 +429,12 @@ function StudioInner() {
     sendWs({ type: "stroke_end", stroke_id: id });
   };
 
-  const padUrl =
-    typeof window !== "undefined" && roomId
-      ? `${window.location.origin}/pad?room=${roomId}`
-      : `/pad?room=${roomId}`;
+  const padBaseUrl =
+    envPadUrl ||
+    (typeof window !== "undefined" ? `${window.location.origin}/pad` : "/pad");
+  const cleanPadBase = padBaseUrl.split("?")[0].replace(/\/$/, "");
+  const padUrl = roomId ? `${cleanPadBase}?room=${roomId}` : cleanPadBase;
+  const qrSrc = qrToSvgDataUrl(padUrl);
 
   const copyPadUrl = () => {
     navigator.clipboard.writeText(padUrl);
@@ -718,8 +734,17 @@ function StudioInner() {
             </form>
 
             <p className="text-xs text-slate-400 leading-relaxed">
-              Open this URL on your phone (same Wi-Fi):
+              Scan with your phone camera or open the URL on the same Wi-Fi:
             </p>
+
+            <div className="flex justify-center rounded-xl bg-white p-3">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={qrSrc}
+                alt={`QR code for ${padUrl}`}
+                className="h-40 w-40"
+              />
+            </div>
 
             <div className="flex items-center gap-2">
               <input
