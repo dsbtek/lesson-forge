@@ -1,9 +1,33 @@
 // Typed client for the LessonForge API.
 //
-// The base URL comes from NEXT_PUBLIC_API_URL (baked at build time in the browser
-// bundle). In docker-compose the browser talks to the api on localhost:8000.
+// In the browser, if NEXT_PUBLIC_API_URL is unset or points to localhost while
+// the user is accessing the app via a LAN IP (e.g. a phone on Wi-Fi opening
+// /pad), we dynamically swap localhost for window.location.hostname so LAN
+// devices reach the FastAPI server without rebuilding the bundle.
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+export function getApiBase(): string {
+  const configured = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+  if (typeof window === "undefined") return configured;
+  try {
+    const url = new URL(configured);
+    const isLocalHost =
+      url.hostname === "localhost" || url.hostname === "127.0.0.1";
+    const browserHost = window.location.hostname;
+    if (isLocalHost && browserHost && browserHost !== "localhost" && browserHost !== "127.0.0.1") {
+      url.hostname = browserHost;
+      return url.toString().replace(/\/$/, "");
+    }
+  } catch {
+    // Fallback to configured string
+  }
+  return configured.replace(/\/$/, "");
+}
+
+export const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+
+export function getApiV1(): string {
+  return `${getApiBase()}/api/v1`;
+}
 
 export const API_V1 = `${API_BASE}/api/v1`;
 
@@ -158,7 +182,7 @@ export interface UserProfile {
 
 export async function getHealth(): Promise<HealthInfo> {
   try {
-    const res = await fetch(`${API_BASE}/health`, { cache: "no-store" });
+    const res = await fetch(`${getApiBase()}/health`, { cache: "no-store" });
     if (!res.ok) {
       return { ok: false, llmEnabled: false, llmProvider: "", llmModel: "", ragEnabled: false };
     }
@@ -176,7 +200,7 @@ export async function getHealth(): Promise<HealthInfo> {
 }
 
 export async function getMe(token: string): Promise<UserProfile> {
-  const res = await fetch(`${API_V1}/auth/me`, {
+  const res = await fetch(`${getApiV1()}/auth/me`, {
     headers: { Authorization: `Bearer ${token}` },
     cache: "no-store",
   });
@@ -189,7 +213,7 @@ export async function register(
   password: string,
   fullName?: string,
 ): Promise<void> {
-  const res = await fetch(`${API_V1}/auth/register`, {
+  const res = await fetch(`${getApiV1()}/auth/register`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ email, password, full_name: fullName || null }),
@@ -204,7 +228,7 @@ export async function login(email: string, password: string): Promise<string> {
   const form = new URLSearchParams();
   form.set("username", email);
   form.set("password", password);
-  const res = await fetch(`${API_V1}/auth/login`, {
+  const res = await fetch(`${getApiV1()}/auth/login`, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: form.toString(),
@@ -218,7 +242,7 @@ export async function generateLesson(
   token: string,
   req: LessonRequest,
 ): Promise<GenerateResponse> {
-  const res = await fetch(`${API_V1}/lessons/generate`, {
+  const res = await fetch(`${getApiV1()}/lessons/generate`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -234,7 +258,7 @@ export async function getGenerationStatus(
   token: string,
   generationId: string,
 ): Promise<GenerationStatus> {
-  const res = await fetch(`${API_V1}/generations/${generationId}`, {
+  const res = await fetch(`${getApiV1()}/generations/${generationId}`, {
     headers: { Authorization: `Bearer ${token}` },
     cache: "no-store",
   });
@@ -246,7 +270,7 @@ export async function getLessonVersions(
   token: string,
   lessonId: string,
 ): Promise<LessonVersion[]> {
-  const res = await fetch(`${API_V1}/lessons/${lessonId}/versions`, {
+  const res = await fetch(`${getApiV1()}/lessons/${lessonId}/versions`, {
     headers: { Authorization: `Bearer ${token}` },
     cache: "no-store",
   });
@@ -255,7 +279,7 @@ export async function getLessonVersions(
 }
 
 export async function listLessons(token: string): Promise<LessonSummary[]> {
-  const res = await fetch(`${API_V1}/lessons`, {
+  const res = await fetch(`${getApiV1()}/lessons`, {
     headers: { Authorization: `Bearer ${token}` },
     cache: "no-store",
   });
@@ -268,7 +292,7 @@ export async function updateLesson(
   lessonId: string,
   patch: { title?: string; subject?: string; grade?: string; duration_minutes?: number },
 ): Promise<LessonSummary> {
-  const res = await fetch(`${API_V1}/lessons/${lessonId}`, {
+  const res = await fetch(`${getApiV1()}/lessons/${lessonId}`, {
     method: "PATCH",
     headers: {
       "Content-Type": "application/json",
@@ -286,7 +310,7 @@ export async function regenerateSection(
   sectionId: string,
 ): Promise<GenerateResponse> {
   const res = await fetch(
-    `${API_V1}/lessons/${lessonId}/sections/${encodeURIComponent(sectionId)}/regenerate`,
+    `${getApiV1()}/lessons/${lessonId}/sections/${encodeURIComponent(sectionId)}/regenerate`,
     {
       method: "POST",
       headers: { Authorization: `Bearer ${token}` },
@@ -310,7 +334,7 @@ export async function createExport(
   format: "markdown" | "pdf" | "json" | "docx" = "markdown",
   versionId?: string,
 ): Promise<ExportResult> {
-  const res = await fetch(`${API_V1}/lessons/${lessonId}/exports`, {
+  const res = await fetch(`${getApiV1()}/lessons/${lessonId}/exports`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -335,7 +359,7 @@ export function streamGenerationEvents(
 
   const run = async () => {
     try {
-      const res = await fetch(`${API_V1}/generations/${generationId}/events`, {
+      const res = await fetch(`${getApiV1()}/generations/${generationId}/events`, {
         headers: {
           Authorization: `Bearer ${token}`,
           Accept: "text/event-stream",
