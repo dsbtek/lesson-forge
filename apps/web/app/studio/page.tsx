@@ -36,7 +36,8 @@ function StudioInner() {
   const initialLessonId = searchParams.get("lessonId");
   const initialRoom = (searchParams.get("room") || "").trim().toUpperCase();
 
-  const [roomId, setRoomId] = useState<string>(initialRoom);
+  const [roomId, setRoomId] = useState<string>(initialRoom || "STUDIO");
+  const [roomInput, setRoomInput] = useState<string>(initialRoom || "STUDIO");
   const [wsConnected, setWsConnected] = useState(false);
   const [padCount, setPadCount] = useState(0);
   const [copiedUrl, setCopiedUrl] = useState(false);
@@ -75,16 +76,27 @@ function StudioInner() {
   const wsRef = useRef<WebSocket | null>(null);
   const strokesRef = useRef<BoardStroke[]>([]);
 
-  // Create or join room on mount
+  // Sync roomId to URL query string so refreshes keep the same room
   useEffect(() => {
-    if (initialRoom) {
-      setRoomId(initialRoom);
-      return;
+    if (!roomId || typeof window === "undefined") return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("room") !== roomId) {
+      url.searchParams.set("room", roomId);
+      window.history.replaceState({}, "", url.toString());
     }
-    createBoardRoom()
-      .then((info) => setRoomId(info.room_id))
-      .catch(() => setRoomId("STUDIO"));
-  }, [initialRoom]);
+  }, [roomId]);
+
+  const handleNewRandomRoom = async () => {
+    try {
+      const info = await createBoardRoom();
+      setRoomId(info.room_id);
+      setRoomInput(info.room_id);
+    } catch {
+      const fallback = Math.random().toString(36).slice(2, 8).toUpperCase();
+      setRoomId(fallback);
+      setRoomInput(fallback);
+    }
+  };
 
   // Load saved lessons for the Cue Drawer
   useEffect(() => {
@@ -652,19 +664,47 @@ function StudioInner() {
         <aside className="lg:col-span-4 space-y-4">
           {/* Phone Pairing Card */}
           <div className="rounded-2xl border border-slate-800 bg-slate-900 p-5 space-y-3">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-400">
                 <DevicePhoneMobileIcon className="h-4 w-4 text-emerald-400" />
-                Pair Phone Writing Pad
+                Pair Phone Pad
               </div>
-              <span className="rounded-lg bg-slate-800 px-2.5 py-1 font-mono text-sm font-extrabold tracking-widest text-white">
-                {roomId || "…"}
-              </span>
+              <button
+                type="button"
+                onClick={handleNewRandomRoom}
+                className="rounded-lg border border-slate-700 bg-slate-800 px-2 py-1 text-[10px] font-semibold text-slate-300 hover:bg-slate-700"
+              >
+                New Code
+              </button>
             </div>
 
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const clean = roomInput.trim().toUpperCase() || "STUDIO";
+                setRoomInput(clean);
+                setRoomId(clean);
+              }}
+              className="flex items-center gap-2"
+            >
+              <input
+                type="text"
+                value={roomInput}
+                onChange={(e) => setRoomInput(e.target.value.toUpperCase())}
+                maxLength={10}
+                aria-label="Studio room code"
+                className="w-28 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 font-mono text-sm font-extrabold tracking-widest uppercase text-white focus:border-forge-500 focus:outline-none"
+              />
+              <button
+                type="submit"
+                className="rounded-lg bg-forge-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-forge-500"
+              >
+                Set Room
+              </button>
+            </form>
+
             <p className="text-xs text-slate-400 leading-relaxed">
-              Open <code className="text-slate-200">/pad?room={roomId}</code> on your phone on the
-              same Wi-Fi network to write with finger or stylus.
+              Open this URL on your phone (same Wi-Fi):
             </p>
 
             <div className="flex items-center gap-2">

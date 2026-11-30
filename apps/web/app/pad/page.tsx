@@ -24,6 +24,7 @@ function PadInner() {
   const [roomInput, setRoomInput] = useState(initialRoom || "STUDIO");
   const [roomId, setRoomId] = useState(initialRoom || "STUDIO");
   const [connected, setConnected] = useState(false);
+  const [wsError, setWsError] = useState<string | null>(null);
   const [studioCount, setStudioCount] = useState(0);
 
   const [color, setColor] = useState(BOARD_COLORS[0].value);
@@ -74,7 +75,15 @@ function PadInner() {
     wsRef.current = ws;
 
     ws.onopen = () => {
-      if (!closed) setConnected(true);
+      if (!closed) {
+        setConnected(true);
+        setWsError(null);
+      }
+    };
+    ws.onerror = () => {
+      if (!closed) {
+        setWsError(`Cannot reach ${url}`);
+      }
     };
     ws.onclose = () => {
       if (!closed) {
@@ -253,6 +262,11 @@ function PadInner() {
       </header>
 
       {/* Active Lesson Cue Strip (synced from Studio) */}
+      {wsError && (
+        <div className="border-b border-rose-500/30 bg-rose-950/60 px-4 py-1.5 text-[11px] text-rose-200 font-mono truncate">
+          WS Error: {wsError}
+        </div>
+      )}
       {activeCue && (
         <div className="border-b border-slate-800 bg-slate-900/60 px-4 py-1.5 text-xs flex items-center justify-between gap-2">
           <div className="truncate">
