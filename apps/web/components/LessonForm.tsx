@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   generateLesson,
   getMe,
@@ -10,110 +10,74 @@ import {
   type LessonRequest,
   type UserProfile,
 } from "@/lib/api";
-import { BookOpenIcon, ClockIcon, SparklesIcon, UsersIcon } from "./Icons";
 
 interface Props {
   token?: string | null;
+  initialPrompt?: string;
   onAutoAuth?: (token: string, user: UserProfile) => void;
   onStarted: (token: string, response: GenerateResponse) => void;
+  onCancel?: () => void;
 }
 
-interface Preset {
-  title: string;
-  tag: string;
-  grade: string;
-  subject: string;
-  topic: string;
-  duration: number;
-  standards: string;
-  strategy: string;
-  profiles: string;
-  assessmentType: string;
-}
-
-const PRESETS: Preset[] = [
-  {
-    title: "Earth Systems & Water Cycle",
-    tag: "Grade 5 · Science",
-    grade: "5",
-    subject: "Science",
-    topic: "Earth Systems & Water Cycle",
-    duration: 60,
-    standards: "NGSS 5-ESS2-1",
-    strategy: "Inquiry-based 5E Model",
-    profiles: "ELL, Gifted",
-    assessmentType: "Formative + Exit Ticket",
-  },
-  {
-    title: "Linear Equations & Slope",
-    tag: "Grade 8 · Math",
-    grade: "8",
-    subject: "Mathematics",
-    topic: "Linear Equations & Slope",
-    duration: 45,
-    standards: "CCSS.MATH.8.EE.B.5",
-    strategy: "Worked Examples & Peer Problem Solving",
-    profiles: "IEP (Visual Learner), General",
-    assessmentType: "Diagnostic Warm-up + Mid-check Quiz",
-  },
-  {
-    title: "Rhetorical Devices & Persuasion",
-    tag: "Grade 10 · ELA",
-    grade: "10",
-    subject: "English Language Arts",
-    topic: "Rhetorical Devices & Persuasive Writing",
-    duration: 60,
-    standards: "CCSS.ELA-LITERACY.RI.9-10.6",
-    strategy: "Socratic Seminar & Textual Annotation",
-    profiles: "ELL, Gifted",
-    assessmentType: "Peer Feedback Rubric",
-  },
+const ASSESSMENT_OPTIONS = [
+  "Formative checks",
+  "Exit ticket",
+  "Performance task",
+  "Rubric",
 ];
 
-const QUICK_DURATIONS = [30, 45, 60, 90];
-const PROFILE_SUGGESTIONS = ["ELL", "IEP", "Gifted", "Visual Learner", "Early Finishers"];
+const PROFILE_OPTIONS = [
+  { id: "ELL", label: "English language learners (ELL)" },
+  { id: "IEP", label: "IEP / learning support" },
+  { id: "Gifted", label: "Advanced / gifted extension" },
+  { id: "Struggling", label: "Struggling learners" },
+];
 
-const FIELD =
-  "w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 transition focus:border-forge-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-forge-500/15";
-const LABEL = "block text-[11px] font-bold text-slate-600 mb-1.5 uppercase tracking-wider";
+const INPUT_CLS =
+  "w-full rounded-[10px] border border-[#dfe3f4] bg-white px-3 py-[11px] text-sm text-[#111536] outline-none transition focus:border-[#5140e8] focus:ring-3 focus:ring-[#5140e8]/10";
 
-export default function LessonForm({ token, onAutoAuth, onStarted }: Props) {
+export default function LessonForm({
+  token,
+  initialPrompt,
+  onAutoAuth,
+  onStarted,
+  onCancel,
+}: Props) {
+  const [requestText, setRequestText] = useState(
+    initialPrompt ||
+      "Create a 60-minute Grade 5 science lesson on Earth's systems using inquiry-based learning, aligned with NGSS, with support for ELL learners and an extension for gifted students.",
+  );
+  const [topic, setTopic] = useState("Investigating Earth's Systems");
+  const [strategy, setStrategy] = useState("Inquiry-based learning");
+  const [assessments, setAssessments] = useState<string[]>([
+    "Formative checks",
+    "Exit ticket",
+  ]);
   const [grade, setGrade] = useState("5");
   const [subject, setSubject] = useState("Science");
-  const [topic, setTopic] = useState("Earth Systems & Water Cycle");
-  const [duration, setDuration] = useState(60);
   const [standards, setStandards] = useState("NGSS 5-ESS2-1");
-  const [strategy, setStrategy] = useState("Inquiry-based 5E Model");
-  const [profiles, setProfiles] = useState("ELL, Gifted");
-  const [assessmentType, setAssessmentType] = useState("Formative + Exit Ticket");
+  const [duration, setDuration] = useState(60);
+  const [profiles, setProfiles] = useState<string[]>(["ELL", "Gifted"]);
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const applyPreset = (p: Preset) => {
-    setGrade(p.grade);
-    setSubject(p.subject);
-    setTopic(p.topic);
-    setDuration(p.duration);
-    setStandards(p.standards);
-    setStrategy(p.strategy);
-    setProfiles(p.profiles);
-    setAssessmentType(p.assessmentType);
+  useEffect(() => {
+    if (initialPrompt) {
+      setRequestText(initialPrompt);
+    }
+  }, [initialPrompt]);
+
+  const toggleAssessment = (val: string) => {
+    setAssessments((prev) =>
+      prev.includes(val) ? prev.filter((x) => x !== val) : [...prev, val],
+    );
   };
 
-  const csv = (s: string) =>
-    s.split(",").map((x) => x.trim()).filter(Boolean);
-
-  const toggleProfileChip = (chip: string) => {
-    const current = csv(profiles);
-    const exists = current.some((p) => p.toLowerCase() === chip.toLowerCase());
-    if (exists) {
-      setProfiles(
-        current.filter((p) => p.toLowerCase() !== chip.toLowerCase()).join(", "),
-      );
-    } else {
-      setProfiles([...current, chip].join(", "));
-    }
+  const toggleProfile = (id: string) => {
+    setProfiles((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+    );
   };
 
   const onSubmit = async (e: React.FormEvent) => {
@@ -131,15 +95,20 @@ export default function LessonForm({ token, onAutoAuth, onStarted }: Props) {
         onAutoAuth?.(activeToken, profile);
       }
 
+      const stdList = standards
+        .split(",")
+        .map((x) => x.trim())
+        .filter(Boolean);
+
       const req: LessonRequest = {
         grade,
         subject,
-        topic,
+        topic: topic.trim() || requestText.slice(0, 80),
         duration_minutes: Number(duration),
-        standards: csv(standards),
+        standards: stdList,
         instructional_strategy: strategy || null,
-        learner_profiles: csv(profiles),
-        assessment_type: assessmentType || null,
+        learner_profiles: profiles,
+        assessment_type: assessments.join(" + ") || null,
       };
 
       const resp = await generateLesson(activeToken, req);
@@ -150,314 +119,227 @@ export default function LessonForm({ token, onAutoAuth, onStarted }: Props) {
     }
   };
 
-  const standardsList = csv(standards);
-  const profilesList = csv(profiles);
-
   return (
-    <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
-      {/* Left: Guided Brief Composer */}
-      <form onSubmit={onSubmit} className="lg:col-span-8 space-y-6">
-        {/* Preset Cards */}
+    <form onSubmit={onSubmit} className="space-y-5">
+      {/* Header matching lessonforge_ui_flows.html */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <div className="flex items-center justify-between mb-2.5">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-              <SparklesIcon className="h-3.5 w-3.5 text-forge-600" />
-              Quick Curriculum Templates
-            </span>
-            <span className="text-[11px] text-slate-400">1-click prefill</span>
+          <div className="text-[11px] font-extrabold uppercase tracking-[0.08em] text-[#5140e8]">
+            Lesson builder
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            {PRESETS.map((p, i) => {
-              const selected = topic === p.topic && grade === p.grade;
-              return (
-                <button
-                  key={i}
-                  type="button"
-                  onClick={() => applyPreset(p)}
-                  className={`rounded-xl border p-3 text-left transition ${
-                    selected
-                      ? "border-forge-400 bg-forge-50/70 ring-1 ring-forge-400/30"
-                      : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/70"
-                  }`}
+          <h1 className="mt-1 text-3xl font-extrabold tracking-tight text-[#111536]">
+            Create a new lesson
+          </h1>
+          <p className="mt-1 text-[15px] text-[#65708f]">
+            Describe what you want to teach. Your AI agents will handle the research, design, and review.
+          </p>
+        </div>
+        <span className="inline-flex items-center rounded-full bg-[#eeebff] px-3 py-1.5 text-[11px] font-bold text-[#4c3bd3]">
+          Step 1 of 2 · Requirements
+        </span>
+      </div>
+
+      <div className="grid grid-cols-1 gap-[18px] lg:grid-cols-[1.4fr_0.8fr]">
+        {/* Left Card: Lesson request */}
+        <div className="rounded-[17px] border border-[#e4e7f7] bg-white p-5 shadow-[0_8px_24px_rgba(42,42,108,0.06)] space-y-4">
+          <h2 className="text-[19px] font-bold text-[#111536]">Lesson request</h2>
+
+          <div className="grid gap-1.5">
+            <label htmlFor="request" className="text-xs font-bold text-[#111536]">
+              What would you like to teach? *
+            </label>
+            <textarea
+              id="request"
+              required
+              maxLength={1000}
+              value={requestText}
+              onChange={(e) => setRequestText(e.target.value)}
+              className={`${INPUT_CLS} min-h-[140px] resize-y`}
+            />
+            <div className="flex items-center justify-between text-xs text-[#65708f]">
+              <span>Natural language works best. Add any special teaching requirements.</span>
+              <span className="font-mono">{requestText.length} / 1000</span>
+            </div>
+          </div>
+
+          <div className="grid gap-1.5">
+            <label htmlFor="topic" className="text-xs font-bold text-[#111536]">
+              Lesson title / topic
+            </label>
+            <input
+              id="topic"
+              required
+              value={topic}
+              onChange={(e) => setTopic(e.target.value)}
+              className={INPUT_CLS}
+            />
+          </div>
+
+          <div className="grid gap-1.5">
+            <label htmlFor="strategy" className="text-xs font-bold text-[#111536]">
+              Learning strategy
+            </label>
+            <select
+              id="strategy"
+              value={strategy}
+              onChange={(e) => setStrategy(e.target.value)}
+              className={INPUT_CLS}
+            >
+              <option>Inquiry-based learning</option>
+              <option>Project-based learning</option>
+              <option>Direct instruction</option>
+              <option>Collaborative learning</option>
+              <option>Flipped classroom</option>
+            </select>
+          </div>
+
+          <div className="grid gap-2">
+            <span className="text-xs font-bold text-[#111536]">Assessment types</span>
+            <div className="grid gap-2.5 sm:grid-cols-2">
+              {ASSESSMENT_OPTIONS.map((opt) => (
+                <label
+                  key={opt}
+                  className="flex items-center gap-2 text-[13px] text-[#111536] cursor-pointer"
                 >
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-forge-600">
-                    {p.tag}
-                  </div>
-                  <div className="mt-0.5 text-xs font-bold text-slate-900 line-clamp-1">
-                    {p.title}
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Section 1: Core Scope */}
-        <div className="space-y-4 rounded-2xl border border-slate-200/80 bg-white p-5">
-          <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
-            <h3 className="text-sm font-bold text-slate-900">1. Core Curriculum Scope</h3>
-            <span className="text-[11px] font-mono text-slate-400">Required</span>
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <label className={LABEL}>Grade Level</label>
-              <input
-                className={FIELD}
-                value={grade}
-                onChange={(e) => setGrade(e.target.value)}
-                placeholder="e.g. 5, 8th Grade, High School"
-                required
-              />
-            </div>
-            <div>
-              <label className={LABEL}>Subject / Discipline</label>
-              <input
-                className={FIELD}
-                value={subject}
-                onChange={(e) => setSubject(e.target.value)}
-                placeholder="e.g. Science, Mathematics, World History"
-                required
-              />
-            </div>
-            <div className="sm:col-span-2">
-              <label className={LABEL}>Lesson Topic & Focus</label>
-              <input
-                className={FIELD}
-                value={topic}
-                onChange={(e) => setTopic(e.target.value)}
-                placeholder="e.g. Earth Systems, Photosynthesis, Quadratic Equations"
-                required
-              />
-            </div>
-
-            <div>
-              <label className={LABEL}>Duration (Minutes)</label>
-              <div className="flex items-center gap-2">
-                <input
-                  className={FIELD}
-                  type="number"
-                  min={15}
-                  max={360}
-                  value={duration}
-                  onChange={(e) => setDuration(Number(e.target.value))}
-                  required
-                />
-                <div className="flex gap-1 shrink-0">
-                  {QUICK_DURATIONS.map((d) => (
-                    <button
-                      key={d}
-                      type="button"
-                      onClick={() => setDuration(d)}
-                      className={`rounded-lg border px-2 py-2 text-xs font-semibold transition ${
-                        duration === d
-                          ? "border-forge-500 bg-forge-50 text-forge-700"
-                          : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-                      }`}
-                    >
-                      {d}m
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            <div>
-              <label className={LABEL}>Target Standards (Codes)</label>
-              <input
-                className={FIELD}
-                value={standards}
-                onChange={(e) => setStandards(e.target.value)}
-                placeholder="e.g. NGSS 5-ESS2-1, CCSS.MATH.8.EE.B.5"
-              />
+                  <input
+                    type="checkbox"
+                    checked={assessments.includes(opt)}
+                    onChange={() => toggleAssessment(opt)}
+                    className="accent-[#5140e8] h-4 w-4 rounded"
+                  />
+                  <span>{opt}</span>
+                </label>
+              ))}
             </div>
           </div>
         </div>
 
-        {/* Section 2: Pedagogy & Inclusion */}
-        <div className="space-y-4 rounded-2xl border border-slate-200/80 bg-white p-5">
-          <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
-            <h3 className="text-sm font-bold text-slate-900">2. Pedagogy & Inclusion</h3>
-            <span className="text-[11px] font-mono text-slate-400">Adaptive</span>
+        {/* Right Card: Lesson settings */}
+        <div className="rounded-[17px] border border-[#e4e7f7] bg-white p-5 shadow-[0_8px_24px_rgba(42,42,108,0.06)] space-y-4 h-fit">
+          <h2 className="text-[19px] font-bold text-[#111536]">Lesson settings</h2>
+
+          <div className="grid gap-1.5">
+            <label htmlFor="grade" className="text-xs font-bold text-[#111536]">
+              Grade level
+            </label>
+            <select
+              id="grade"
+              value={grade}
+              onChange={(e) => setGrade(e.target.value)}
+              className={INPUT_CLS}
+            >
+              <option value="3">Grade 3</option>
+              <option value="4">Grade 4</option>
+              <option value="5">Grade 5</option>
+              <option value="6">Grade 6</option>
+              <option value="7">Grade 7</option>
+              <option value="8">Grade 8</option>
+              <option value="10">Grade 10</option>
+              <option value="Secondary">Secondary</option>
+            </select>
           </div>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <label className={LABEL}>Instructional Strategy</label>
-              <input
-                className={FIELD}
-                value={strategy}
-                onChange={(e) => setStrategy(e.target.value)}
-                placeholder="e.g. Inquiry-based 5E Model, Socratic"
-              />
-            </div>
-            <div>
-              <label className={LABEL}>Assessment Measures</label>
-              <input
-                className={FIELD}
-                value={assessmentType}
-                onChange={(e) => setAssessmentType(e.target.value)}
-                placeholder="e.g. Formative + Exit Ticket, Rubric"
-              />
-            </div>
+          <div className="grid gap-1.5">
+            <label htmlFor="subject" className="text-xs font-bold text-[#111536]">
+              Subject
+            </label>
+            <select
+              id="subject"
+              value={subject}
+              onChange={(e) => setSubject(e.target.value)}
+              className={INPUT_CLS}
+            >
+              <option>Science</option>
+              <option>Mathematics</option>
+              <option>English</option>
+              <option>Social Studies</option>
+              <option>Computer Science</option>
+              <option>Arabic</option>
+            </select>
+          </div>
 
-            <div className="sm:col-span-2 space-y-2">
-              <label className={LABEL}>Learner Profiles & Accommodations</label>
-              <div className="flex flex-wrap gap-1.5">
-                {PROFILE_SUGGESTIONS.map((chip) => {
-                  const active = profilesList.some(
-                    (p) => p.toLowerCase() === chip.toLowerCase(),
-                  );
-                  return (
-                    <button
-                      key={chip}
-                      type="button"
-                      onClick={() => toggleProfileChip(chip)}
-                      className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${
-                        active
-                          ? "border-emerald-400 bg-emerald-50 text-emerald-800"
-                          : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-                      }`}
-                    >
-                      {active ? "✓ " : "+ "}
-                      {chip}
-                    </button>
-                  );
-                })}
-              </div>
-              <input
-                className={FIELD}
-                value={profiles}
-                onChange={(e) => setProfiles(e.target.value)}
-                placeholder="Comma-separated profiles (e.g. ELL, IEP, Gifted)"
-              />
+          <div className="grid gap-1.5">
+            <label htmlFor="standards" className="text-xs font-bold text-[#111536]">
+              Standards / framework codes
+            </label>
+            <input
+              id="standards"
+              value={standards}
+              onChange={(e) => setStandards(e.target.value)}
+              placeholder="e.g. NGSS 5-ESS2-1, CCSS.MATH.8.EE.B.5"
+              className={INPUT_CLS}
+            />
+          </div>
+
+          <div className="grid gap-1.5">
+            <label htmlFor="duration" className="text-xs font-bold text-[#111536]">
+              Duration
+            </label>
+            <select
+              id="duration"
+              value={duration}
+              onChange={(e) => setDuration(Number(e.target.value))}
+              className={INPUT_CLS}
+            >
+              <option value={30}>30 minutes</option>
+              <option value={45}>45 minutes</option>
+              <option value={50}>50 minutes</option>
+              <option value={60}>60 minutes</option>
+              <option value={75}>75 minutes</option>
+              <option value={90}>90 minutes</option>
+            </select>
+          </div>
+
+          <div className="grid gap-2">
+            <span className="text-xs font-bold text-[#111536]">Learner profiles</span>
+            <div className="grid gap-2">
+              {PROFILE_OPTIONS.map((p) => (
+                <label
+                  key={p.id}
+                  className="flex items-center gap-2 text-[13px] text-[#111536] cursor-pointer"
+                >
+                  <input
+                    type="checkbox"
+                    checked={profiles.includes(p.id)}
+                    onChange={() => toggleProfile(p.id)}
+                    className="accent-[#5140e8] h-4 w-4 rounded"
+                  />
+                  <span>{p.label}</span>
+                </label>
+              ))}
             </div>
+          </div>
+
+          <div className="rounded-[12px] bg-[#f0efff] px-3.5 py-3 text-xs text-[#4436c7]">
+            Your selected standards will be checked against retrieved evidence. Unsupported standards are flagged, not invented.
           </div>
         </div>
+      </div>
 
-        {error && (
-          <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
-            <span className="font-bold">Error: </span>
-            {error}
-          </div>
-        )}
+      {error && (
+        <div className="rounded-[12px] border border-[#ffd0d9] bg-[#ffe7ec] px-4 py-3 text-xs font-semibold text-[#b62745]">
+          {error}
+        </div>
+      )}
 
+      <div className="flex flex-wrap items-center gap-2.5">
         <button
           type="submit"
           disabled={busy}
-          className="flex w-full items-center justify-center gap-2.5 rounded-xl bg-gradient-to-r from-forge-600 via-forge-700 to-indigo-700 py-3.5 px-6 text-sm font-semibold text-white shadow-md shadow-forge-500/20 transition hover:from-forge-700 hover:to-indigo-800 hover:shadow-lg disabled:cursor-not-allowed disabled:opacity-60"
+          className="rounded-[11px] bg-[#5140e8] px-5 py-3 text-sm font-bold text-white shadow-[0_5px_12px_rgba(81,64,232,0.18)] transition hover:bg-[#3e30c8] disabled:opacity-60"
         >
-          <SparklesIcon className="h-5 w-5" />
-          {busy ? "Queuing LangGraph Pipeline…" : "Forge Standards-Aligned Lesson Plan"}
+          {busy ? "Queuing LangGraph Pipeline…" : "✦ Generate lesson plan →"}
         </button>
-      </form>
-
-      {/* Right: Live Blueprint Preview */}
-      <aside className="lg:col-span-4">
-        <div className="sticky top-20 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-5">
-          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-              Live Blueprint
-            </span>
-            <span className="rounded-full bg-forge-50 border border-forge-200 px-2.5 py-0.5 text-[10px] font-bold text-forge-700">
-              Sequential CPU Harness
-            </span>
-          </div>
-
-          <div>
-            <div className="flex flex-wrap gap-1.5 mb-2.5">
-              <span className="rounded-full bg-forge-50 border border-forge-200 px-2.5 py-0.5 text-[11px] font-semibold text-forge-700">
-                Grade {grade || "—"}
-              </span>
-              <span className="rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800">
-                {subject || "Subject"}
-              </span>
-              <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-700">
-                <ClockIcon className="h-3 w-3" />
-                {duration || 0}m
-              </span>
-            </div>
-            <h4 className="text-base font-extrabold text-slate-900 leading-snug">
-              {topic || "Untitled Lesson Topic"}
-            </h4>
-            {strategy && (
-              <p className="mt-1.5 text-xs text-slate-600">
-                Strategy: <span className="font-semibold text-slate-800">{strategy}</span>
-              </p>
-            )}
-          </div>
-
-          {/* Estimated 5E Pacing Split */}
-          <div className="space-y-2 border-t border-slate-100 pt-3">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-              5E Pacing Estimate
-            </div>
-            <div className="flex h-2 w-full overflow-hidden rounded-full bg-slate-100 gap-0.5">
-              <div className="bg-forge-500 w-[15%]" title="Engage" />
-              <div className="bg-amber-400 w-[25%]" title="Explore" />
-              <div className="bg-indigo-700 w-[25%]" title="Explain" />
-              <div className="bg-emerald-500 w-[20%]" title="Elaborate" />
-              <div className="bg-slate-400 w-[15%]" title="Evaluate" />
-            </div>
-            <div className="flex justify-between text-[10px] font-mono text-slate-400">
-              <span>Engage</span>
-              <span>Explore</span>
-              <span>Explain</span>
-              <span>Elaborate</span>
-              <span>Evaluate</span>
-            </div>
-          </div>
-
-          <div className="space-y-2 border-t border-slate-100 pt-3">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
-              <BookOpenIcon className="h-3.5 w-3.5 text-forge-600" />
-              Standards ({standardsList.length})
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {standardsList.length > 0 ? (
-                standardsList.map((s, idx) => (
-                  <span
-                    key={idx}
-                    className="rounded-md bg-slate-50 border border-slate-200 px-2 py-0.5 font-mono text-[11px] text-slate-700"
-                  >
-                    {s}
-                  </span>
-                ))
-              ) : (
-                <span className="text-xs text-slate-400 italic">None specified</span>
-              )}
-            </div>
-          </div>
-
-          <div className="space-y-2 border-t border-slate-100 pt-3">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
-              <UsersIcon className="h-3.5 w-3.5 text-emerald-600" />
-              Learner Profiles ({profilesList.length})
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {profilesList.length > 0 ? (
-                profilesList.map((p, idx) => (
-                  <span
-                    key={idx}
-                    className="rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-medium text-emerald-800"
-                  >
-                    {p}
-                  </span>
-                ))
-              ) : (
-                <span className="text-xs text-slate-400 italic">General classroom</span>
-              )}
-            </div>
-          </div>
-
-          {assessmentType && (
-            <div className="border-t border-slate-100 pt-3 text-xs text-slate-600">
-              <span className="font-semibold text-slate-700">Assessment: </span>
-              {assessmentType}
-            </div>
-          )}
-        </div>
-      </aside>
-    </div>
+        {onCancel && (
+          <button
+            type="button"
+            onClick={onCancel}
+            className="rounded-[11px] border border-[#e4e7f7] bg-white px-4 py-3 text-sm font-semibold text-[#111536] hover:bg-slate-50"
+          >
+            Cancel
+          </button>
+        )}
+      </div>
+    </form>
   );
 }

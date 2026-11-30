@@ -10,18 +10,6 @@ import {
   type GenerateResponse,
   type LessonVersion,
 } from "@/lib/api";
-import {
-  ArrowLeftIcon,
-  BookOpenIcon,
-  CheckCircleIcon,
-  ClockIcon,
-  DocumentDuplicateIcon,
-  PrintIcon,
-  RefreshIcon,
-  ShieldCheckIcon,
-  UsersIcon,
-  VideoCameraIcon,
-} from "./Icons";
 
 interface Props {
   version: LessonVersion;
@@ -34,12 +22,24 @@ interface Props {
   onReset: () => void;
 }
 
+const SECTION_NAV = [
+  "Overview",
+  "Learning Objectives",
+  "Standards Alignment",
+  "Instructional Plan",
+  "Differentiation",
+  "Assessment",
+  "Critic Audit",
+] as const;
+
+type SectionKey = (typeof SECTION_NAV)[number];
+
 const TIMELINE_COLORS = [
-  "bg-forge-600 text-white",
-  "bg-amber-500 text-white",
-  "bg-indigo-800 text-white",
-  "bg-emerald-600 text-white",
-  "bg-slate-700 text-white",
+  "bg-[#5140e8] text-white",
+  "bg-[#f3a51b] text-white",
+  "bg-[#3529a5] text-white",
+  "bg-[#169b62] text-white",
+  "bg-[#65708f] text-white",
 ];
 
 export default function LessonViewer({
@@ -52,54 +52,42 @@ export default function LessonViewer({
   onLessonUpdated,
   onReset,
 }: Props) {
-  const [tab, setTab] = useState<"plan" | "objectives" | "diff" | "assessment" | "quality">("plan");
+  const [mode, setMode] = useState<"editor" | "preview">("editor");
+  const [activeSection, setActiveSection] = useState<SectionKey>("Instructional Plan");
   const [copied, setCopied] = useState(false);
   const [exporting, setExporting] = useState<string | null>(null);
   const [regenSectionId, setRegenSectionId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [highlightedSec, setHighlightedSec] = useState<string | null>(null);
 
   const content = version.content;
   const [editingTitle, setEditingTitle] = useState(false);
   const [draftTitle, setDraftTitle] = useState(content.title || "");
   const [savingTitle, setSavingTitle] = useState(false);
 
+  const score = content.review?.score ?? 0;
+  const passed = content.review?.review_passed ?? true;
+  const totalSectionMins =
+    content.sections?.reduce((acc, s) => acc + (s.duration_minutes || 0), 0) ||
+    content.duration_minutes ||
+    60;
+
   const copyMarkdown = () => {
     let md = `# ${content.title || "Lesson Plan"}\n\n`;
     md += `**Subject:** ${content.subject} | **Grade:** ${content.grade} | **Duration:** ${content.duration_minutes} mins\n\n`;
-
     if (content.objectives?.length) {
-      md += `## Learning Objectives\n`;
-      content.objectives.forEach((obj) => (md += `- ${obj.text}\n`));
-      md += `\n`;
+      md += `## Learning Objectives\n` + content.objectives.map((o) => `- ${o.text}`).join("\n") + "\n\n";
     }
-
-    if (content.standards?.length) {
-      md += `## Standards Alignment\n`;
-      content.standards.forEach((std) => (md += `- **${std.code}**: ${std.description || ""}\n`));
-      md += `\n`;
-    }
-
     if (content.sections?.length) {
-      md += `## Lesson Plan Timeline\n`;
-      content.sections.forEach((sec, idx) => {
-        md += `### ${idx + 1}. ${sec.title} (${sec.duration_minutes} min)\n`;
-        if (sec.teacher_actions?.length) {
-          md += `**Teacher Actions:**\n` + sec.teacher_actions.map((a) => `  - ${a}`).join("\n") + "\n";
-        }
-        if (sec.student_actions?.length) {
-          md += `**Student Actions:**\n` + sec.student_actions.map((a) => `  - ${a}`).join("\n") + "\n";
-        }
-        if (sec.materials?.length) {
-          md += `**Materials:** ${sec.materials.join(", ")}\n`;
-        }
-        md += `\n`;
+      md += `## Lesson Plan\n`;
+      content.sections.forEach((s, i) => {
+        md += `### ${i + 1}. ${s.title} (${s.duration_minutes} min)\n`;
+        s.teacher_actions?.forEach((a) => (md += `- Teacher: ${a}\n`));
+        s.student_actions?.forEach((a) => (md += `- Student: ${a}\n`));
       });
     }
-
     navigator.clipboard.writeText(md);
     setCopied(true);
-    setTimeout(() => setCopied(false), 2500);
+    setTimeout(() => setCopied(false), 2200);
   };
 
   const handleExport = async (format: "markdown" | "pdf" | "json") => {
@@ -163,551 +151,501 @@ export default function LessonViewer({
     }
   };
 
-  const score = content.review?.score ?? 0;
-  const passed = content.review?.review_passed ?? true;
-  const totalSectionMins =
-    content.sections?.reduce((acc, s) => acc + (s.duration_minutes || 0), 0) ||
-    content.duration_minutes ||
-    60;
-
   return (
-    <div className="space-y-6">
-      {/* Action Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 no-print border-b border-slate-200 pb-4">
-        <button
-          onClick={onReset}
-          className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-50"
-        >
-          <ArrowLeftIcon className="h-4 w-4" />
-          New Lesson
-        </button>
+    <div className="space-y-5">
+      {/* Header matching #view-editor */}
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="min-w-0">
+          <div className="text-[11px] font-extrabold uppercase tracking-[0.08em] text-[#5140e8]">
+            Lesson workspace
+          </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+          {editingTitle ? (
+            <form onSubmit={handleSaveTitle} className="mt-1 flex items-center gap-2 no-print">
+              <input
+                type="text"
+                value={draftTitle}
+                onChange={(e) => setDraftTitle(e.target.value)}
+                className="rounded-[10px] border border-[#5140e8] px-3 py-1.5 text-xl font-extrabold text-[#111536] outline-none"
+                autoFocus
+              />
+              <button
+                type="submit"
+                disabled={savingTitle}
+                className="rounded-[10px] bg-[#5140e8] px-3 py-1.5 text-xs font-bold text-white"
+              >
+                {savingTitle ? "Saving…" : "Save"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setEditingTitle(false)}
+                className="rounded-[10px] border border-[#e4e7f7] bg-white px-3 py-1.5 text-xs font-semibold text-[#65708f]"
+              >
+                Cancel
+              </button>
+            </form>
+          ) : (
+            <div className="flex items-center gap-2.5">
+              <h1 className="mt-1 text-2xl sm:text-3xl font-extrabold tracking-tight text-[#111536]">
+                {content.title || "Curriculum Lesson Plan"}
+              </h1>
+              {token && lessonId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDraftTitle(content.title || "");
+                    setEditingTitle(true);
+                  }}
+                  className="no-print rounded-lg border border-[#e4e7f7] bg-white px-2 py-0.5 text-[11px] font-semibold text-[#65708f] hover:text-[#111536]"
+                >
+                  Rename
+                </button>
+              )}
+            </div>
+          )}
+
+          <p className="mt-1 text-[14px] text-[#65708f]">
+            Grade {content.grade} · {content.subject} · {content.duration_minutes} minutes · v
+            {version.version}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 no-print">
+          <span className="inline-flex items-center rounded-full bg-[#e0f6e9] px-3 py-1 text-[11px] font-bold text-[#087c4c]">
+            ✓ Score {Math.round(score * 100)}%
+          </span>
+
+          {versions.length > 1 && onSelectVersion && (
+            <select
+              aria-label="Lesson version"
+              value={version.id}
+              onChange={(e) => {
+                const found = versions.find((v) => v.id === e.target.value);
+                if (found) onSelectVersion(found);
+              }}
+              className="rounded-[10px] border border-[#e4e7f7] bg-white px-2.5 py-2 text-xs font-semibold text-[#111536]"
+            >
+              {versions.map((v) => (
+                <option key={v.id} value={v.id}>
+                  v{v.version} ({v.status})
+                </option>
+              ))}
+            </select>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setMode(mode === "editor" ? "preview" : "editor")}
+            className="rounded-[11px] border border-[#d9d5ff] bg-white px-3.5 py-2 text-xs font-bold text-[#5140e8] hover:bg-[#f7f6ff]"
+          >
+            {mode === "editor" ? "Full Preview" : "← Section Editor"}
+          </button>
+
           <Link
             href={lessonId ? `/studio?lessonId=${lessonId}` : "/studio"}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-forge-700"
+            className="rounded-[11px] bg-[#171b45] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#5140e8] transition"
           >
-            <VideoCameraIcon className="h-4 w-4 text-emerald-400" />
-            Teach on Glass Board
+            🎥 Teach on Glass Board
           </Link>
 
           <button
-            onClick={copyMarkdown}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+            type="button"
+            onClick={() => handleExport("markdown")}
+            disabled={exporting !== null}
+            className="rounded-[11px] bg-[#5140e8] px-3.5 py-2 text-xs font-bold text-white shadow-[0_5px_12px_rgba(81,64,232,0.18)] hover:bg-[#3e30c8]"
           >
-            <DocumentDuplicateIcon className="h-4 w-4 text-slate-500" />
-            {copied ? "Copied!" : "Copy MD"}
+            {exporting === "markdown" ? "Exporting…" : "↓ Export .md"}
           </button>
 
-          <div className="inline-flex rounded-xl border border-slate-200 bg-white p-0.5">
-            {(["markdown", "pdf", "json"] as const).map((fmt) => (
-              <button
-                key={fmt}
-                onClick={() => handleExport(fmt)}
-                disabled={exporting !== null}
-                className="rounded-lg px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-100 hover:text-slate-900 disabled:opacity-50"
-              >
-                {exporting === fmt
-                  ? "…"
-                  : fmt === "markdown"
-                  ? ".md"
-                  : fmt === "pdf"
-                  ? ".html"
-                  : ".json"}
-              </button>
-            ))}
-          </div>
-
           <button
-            onClick={() => window.print()}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-forge-600 px-3.5 py-2 text-xs font-semibold text-white shadow-2xs transition hover:bg-forge-700"
+            type="button"
+            onClick={onReset}
+            className="rounded-[11px] border border-[#e4e7f7] bg-white px-3 py-2 text-xs font-semibold text-[#65708f] hover:text-[#111536]"
           >
-            <PrintIcon className="h-4 w-4" />
-            Print / PDF
+            ＋ New
           </button>
         </div>
       </div>
 
       {actionError && (
-        <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800 no-print">
+        <div className="rounded-[12px] border border-[#ffd0d9] bg-[#ffe7ec] p-3 text-xs text-[#b62745] no-print">
           {actionError}
         </div>
       )}
 
-      {/* Hero Header */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-6 sm:p-7 shadow-xs">
-        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-          <div className="flex-1 min-w-0">
-            <div className="flex flex-wrap items-center gap-2 mb-3">
-              <span className="rounded-full bg-forge-50 border border-forge-200 px-3 py-0.5 text-xs font-semibold text-forge-700">
-                Grade {content.grade}
-              </span>
-              <span className="rounded-full bg-amber-50 border border-amber-200 px-3 py-0.5 text-xs font-semibold text-amber-800">
-                {content.subject}
-              </span>
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-0.5 text-xs font-medium text-slate-700">
-                <ClockIcon className="h-3.5 w-3.5 text-slate-500" />
-                {content.duration_minutes} minutes
-              </span>
-
-              {versions.length > 1 && onSelectVersion ? (
-                <select
-                  aria-label="Lesson version"
-                  value={version.id}
-                  onChange={(e) => {
-                    const found = versions.find((v) => v.id === e.target.value);
-                    if (found) onSelectVersion(found);
-                  }}
-                  className="rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700 focus:border-forge-500 focus:outline-none no-print"
-                >
-                  {versions.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      v{v.version} ({v.status})
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <span className="rounded-full bg-slate-100 px-2.5 py-0.5 font-mono text-xs text-slate-500">
-                  v{version.version}
-                </span>
-              )}
-            </div>
-
-            {editingTitle ? (
-              <form onSubmit={handleSaveTitle} className="flex items-center gap-2 no-print">
-                <input
-                  type="text"
-                  value={draftTitle}
-                  onChange={(e) => setDraftTitle(e.target.value)}
-                  className="flex-1 rounded-xl border border-forge-400 px-3 py-1.5 text-xl font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-forge-500/20"
-                  autoFocus
-                />
+      {mode === "editor" ? (
+        /* 3-Column Editor Grid matching #view-editor */
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[190px_minmax(0,1fr)_240px]">
+          {/* Left: Plan Sections Nav */}
+          <div className="rounded-[17px] border border-[#e4e7f7] bg-white p-4 shadow-[0_8px_24px_rgba(42,42,108,0.06)] h-fit no-print">
+            <h3 className="text-[15px] font-bold text-[#111536] mb-2.5">Plan sections</h3>
+            <div className="grid gap-1">
+              {SECTION_NAV.map((sec) => (
                 <button
-                  type="submit"
-                  disabled={savingTitle}
-                  className="rounded-lg bg-forge-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-forge-700"
-                >
-                  {savingTitle ? "Saving…" : "Save"}
-                </button>
-                <button
+                  key={sec}
                   type="button"
-                  onClick={() => {
-                    setEditingTitle(false);
-                    setDraftTitle(content.title || "");
-                  }}
-                  className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
-                >
-                  Cancel
-                </button>
-              </form>
-            ) : (
-              <div className="flex items-center gap-2.5">
-                <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900">
-                  {content.title || "Curriculum Lesson Plan"}
-                </h1>
-                {token && lessonId && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDraftTitle(content.title || "");
-                      setEditingTitle(true);
-                    }}
-                    className="no-print rounded-md border border-slate-200 px-2 py-0.5 text-[11px] font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-800"
-                  >
-                    Rename
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-
-          {/* Quality Audit Meter */}
-          <div className="flex items-center gap-3 rounded-xl border border-slate-200/80 bg-slate-50/80 p-3 sm:p-4 shrink-0">
-            <div
-              className={`flex h-12 w-12 items-center justify-center rounded-xl font-bold text-lg ${
-                score >= 0.8
-                  ? "bg-emerald-100 text-emerald-800 border border-emerald-300"
-                  : "bg-amber-100 text-amber-800 border border-amber-300"
-              }`}
-            >
-              {Math.round(score * 100)}%
-            </div>
-            <div>
-              <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
-                <ShieldCheckIcon className="h-4 w-4 text-emerald-600" />
-                Critic Score
-              </div>
-              <div className="text-xs text-slate-500">
-                {passed ? "Quality Threshold Met" : "Revision Suggested"}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Navigation Tabs */}
-        <div className="mt-6 flex border-b border-slate-200 no-print overflow-x-auto space-x-1">
-          {[
-            { id: "plan", label: `Timeline Pacing (${content.sections?.length || 0})`, icon: ClockIcon },
-            { id: "objectives", label: "Objectives & Standards", icon: BookOpenIcon },
-            { id: "diff", label: "Differentiation", icon: UsersIcon },
-            { id: "assessment", label: "Assessments", icon: CheckCircleIcon },
-            { id: "quality", label: "Critic Audit", icon: ShieldCheckIcon },
-          ].map((item) => {
-            const Icon = item.icon;
-            const active = tab === item.id;
-            return (
-              <button
-                key={item.id}
-                onClick={() => setTab(item.id as typeof tab)}
-                className={`flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-semibold whitespace-nowrap transition ${
-                  active
-                    ? "border-forge-600 text-forge-600"
-                    : "border-transparent text-slate-500 hover:text-slate-800"
-                }`}
-              >
-                <Icon className="h-4 w-4" />
-                {item.label}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Section 1: Lesson Plan Timeline */}
-      <div className={`${tab === "plan" ? "block" : "hidden print:block"} space-y-5`}>
-        {/* Proportional 5E Timeline Bar */}
-        {content.sections && content.sections.length > 0 && (
-          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs no-print">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                Proportional Pacing Map
-              </span>
-              <span className="font-mono text-xs text-slate-500">
-                {totalSectionMins} min total
-              </span>
-            </div>
-            <div className="flex h-9 w-full overflow-hidden rounded-xl gap-1">
-              {content.sections.map((sec, idx) => {
-                const secKey = sec.id || `sec-${idx}`;
-                const pct = Math.max(8, Math.round(((sec.duration_minutes || 0) / totalSectionMins) * 100));
-                const colorCls = TIMELINE_COLORS[idx % TIMELINE_COLORS.length];
-                return (
-                  <button
-                    key={secKey}
-                    type="button"
-                    onClick={() => {
-                      setHighlightedSec(secKey);
-                      document.getElementById(`section-${secKey}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
-                    }}
-                    style={{ width: `${pct}%` }}
-                    title={`${sec.title} (${sec.duration_minutes}m)`}
-                    className={`${colorCls} flex items-center justify-between px-2.5 text-left text-[11px] font-semibold transition hover:opacity-90 truncate`}
-                  >
-                    <span className="truncate">{sec.title}</span>
-                    <span className="ml-1 shrink-0 font-mono opacity-80">{sec.duration_minutes}m</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        <div className="space-y-4">
-          {content.sections && content.sections.length > 0 ? (
-            content.sections.map((sec, idx) => {
-              const secKey = sec.id || `sec-${idx}`;
-              const isHighlighted = highlightedSec === secKey;
-              return (
-                <div
-                  id={`section-${secKey}`}
-                  key={secKey}
-                  className={`rounded-2xl border bg-white p-5 shadow-xs transition ${
-                    isHighlighted
-                      ? "border-forge-400 ring-2 ring-forge-500/20"
-                      : "border-slate-200 hover:border-slate-300"
+                  onClick={() => setActiveSection(sec)}
+                  className={`rounded-[9px] px-2.5 py-2 text-left text-xs transition ${
+                    activeSection === sec
+                      ? "bg-[#eeebff] text-[#5140e8] font-bold"
+                      : "text-[#65708f] hover:bg-slate-50"
                   }`}
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
-                    <div className="flex items-center gap-3">
-                      <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-900 text-xs font-bold text-white">
-                        {idx + 1}
-                      </span>
-                      <h3 className="font-bold text-slate-900 text-base">{sec.title}</h3>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-3 py-1 font-mono text-xs font-semibold text-slate-700">
-                        <ClockIcon className="h-3 w-3 text-slate-400" />
-                        {sec.duration_minutes}m
-                      </span>
-                      {token && lessonId && onRegenerated && (
-                        <button
-                          type="button"
-                          disabled={regenSectionId !== null}
-                          onClick={() => handleRegenerateSection(secKey)}
-                          title="Regenerate lesson with updated section"
-                          className="no-print inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:border-forge-300 hover:text-forge-700 disabled:opacity-50"
-                        >
-                          <RefreshIcon
-                            className={`h-3 w-3 ${regenSectionId === secKey ? "animate-spin" : ""}`}
-                          />
-                          Regenerate
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div className="rounded-xl bg-forge-50/50 p-4 border border-forge-100">
-                      <h4 className="text-[11px] font-bold uppercase tracking-wider text-forge-900 mb-2">
-                        Teacher Actions & Facilitation
-                      </h4>
-                      <ul className="space-y-1.5 text-sm text-slate-700">
-                        {sec.teacher_actions?.map((act, i) => (
-                          <li key={i} className="flex items-start gap-2">
-                            <span className="text-forge-600 font-bold">•</span>
-                            <span>{act}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-
-                    <div className="rounded-xl bg-emerald-50/40 p-4 border border-emerald-100">
-                      <h4 className="text-[11px] font-bold uppercase tracking-wider text-emerald-900 mb-2">
-                        Student Engagement & Tasks
-                      </h4>
-                      <ul className="space-y-1.5 text-sm text-slate-700">
-                        {sec.student_actions?.map((act, i) => (
-                          <li key={i} className="flex items-start gap-2">
-                            <span className="text-emerald-600 font-bold">•</span>
-                            <span>{act}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  </div>
-
-                  {sec.materials && sec.materials.length > 0 && (
-                    <div className="mt-3 flex flex-wrap items-center gap-2 pt-2 text-xs text-slate-600">
-                      <span className="font-semibold text-slate-500">Materials:</span>
-                      {sec.materials.map((m, i) => (
-                        <span key={i} className="rounded-md bg-slate-100 px-2 py-0.5 text-slate-700">
-                          {m}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              );
-            })
-          ) : (
-            <p className="text-slate-500 italic">No timeline sections generated.</p>
-          )}
-        </div>
-      </div>
-
-      {/* Section 2: Objectives & Standards */}
-      <div className={`${tab === "objectives" ? "grid" : "hidden print:grid"} grid-cols-1 md:grid-cols-2 gap-6`}>
-        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
-          <h3 className="text-base font-bold text-slate-900 mb-4 flex items-center gap-2">
-            <BookOpenIcon className="h-5 w-5 text-forge-600" />
-            Target Learning Objectives
-          </h3>
-          <ul className="space-y-3">
-            {content.objectives?.map((obj, i) => (
-              <li key={obj.id || i} className="flex items-start gap-3 text-sm text-slate-700">
-                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-forge-100 text-forge-700 text-xs font-bold">
-                  {i + 1}
-                </span>
-                <span>{obj.text}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-
-        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
-          <h3 className="text-base font-bold text-slate-900 mb-4 flex items-center gap-2">
-            <ShieldCheckIcon className="h-5 w-5 text-amber-600" />
-            Standards Alignment & Evidence
-          </h3>
-          <div className="space-y-4">
-            {content.standards?.map((std, i) => (
-              <div key={i} className="rounded-xl border border-slate-100 bg-slate-50 p-4">
-                <div className="flex items-center justify-between">
-                  <span className="font-mono text-sm font-bold text-slate-900">{std.code}</span>
-                  <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
-                    Grounded
-                  </span>
-                </div>
-                {std.description && <p className="mt-1.5 text-xs text-slate-600">{std.description}</p>}
-                {std.evidence?.length > 0 && (
-                  <div className="mt-2 text-xs text-slate-500">
-                    <span className="font-semibold text-slate-600">Curriculum Grounding: </span>
-                    {std.evidence.join("; ")}
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* Section 3: Differentiation */}
-      <div className={`${tab === "diff" ? "space-y-4" : "hidden print:block print:space-y-4"}`}>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <div className="rounded-2xl border border-forge-200 bg-white p-5 shadow-xs">
-            <div className="flex items-center gap-2 pb-3 border-b border-forge-100">
-              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-forge-100 text-forge-700 text-xs font-bold">
-                EN
-              </span>
-              <h3 className="font-bold text-slate-900 text-sm">English Language Learners (ELL)</h3>
-            </div>
-            <ul className="mt-4 space-y-2 text-sm text-slate-700">
-              {content.differentiation?.ell?.map((item, i) => (
-                <li key={i} className="flex items-start gap-2">
-                  <span className="text-forge-600">•</span>
-                  <span>{item}</span>
-                </li>
+                  {sec}
+                </button>
               ))}
-            </ul>
-          </div>
-
-          <div className="rounded-2xl border border-amber-200 bg-white p-5 shadow-xs">
-            <div className="flex items-center gap-2 pb-3 border-b border-amber-100">
-              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-amber-100 text-amber-800 text-xs font-bold">
-                IEP
-              </span>
-              <h3 className="font-bold text-slate-900 text-sm">Special Education & Accommodations</h3>
             </div>
-            <ul className="mt-4 space-y-2 text-sm text-slate-700">
-              {content.differentiation?.iep?.map((item, i) => (
-                <li key={i} className="flex items-start gap-2">
-                  <span className="text-amber-600">•</span>
-                  <span>{item}</span>
-                </li>
-              ))}
-            </ul>
           </div>
 
-          <div className="rounded-2xl border border-emerald-200 bg-white p-5 shadow-xs">
-            <div className="flex items-center gap-2 pb-3 border-b border-emerald-100">
-              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-emerald-100 text-emerald-800 text-xs font-bold">
-                GT
-              </span>
-              <h3 className="font-bold text-slate-900 text-sm">Advanced / Gifted Extensions</h3>
+          {/* Center: Section Content */}
+          <div className="rounded-[17px] border border-[#e4e7f7] bg-white p-5 shadow-[0_8px_24px_rgba(42,42,108,0.06)] space-y-4">
+            <div className="flex items-center justify-between border-b border-[#edf0fa] pb-3">
+              <h2 className="text-[19px] font-bold text-[#111536]">{activeSection}</h2>
+              <button
+                type="button"
+                onClick={copyMarkdown}
+                className="rounded-[9px] border border-[#d9d5ff] bg-white px-3 py-1.5 text-xs font-bold text-[#5140e8] hover:bg-[#f7f6ff]"
+              >
+                {copied ? "✓ Copied MD" : "Copy Markdown"}
+              </button>
             </div>
-            <ul className="mt-4 space-y-2 text-sm text-slate-700">
-              {content.differentiation?.gifted?.map((item, i) => (
-                <li key={i} className="flex items-start gap-2">
-                  <span className="text-emerald-600">•</span>
-                  <span>{item}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </div>
-      </div>
 
-      {/* Section 4: Assessments */}
-      <div className={`${tab === "assessment" ? "space-y-4" : "hidden print:block print:space-y-4"}`}>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {content.assessments?.map((ass, i) => (
-            <div key={ass.id || i} className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
-              <span className="inline-block rounded-md bg-forge-100 px-2.5 py-1 text-xs font-bold text-forge-800 uppercase">
-                {ass.type}
-              </span>
-              <div className="mt-4 space-y-3">
-                <div>
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">
-                    Assessment Prompts / Questions
-                  </h4>
-                  <ul className="space-y-1.5 text-sm text-slate-800">
-                    {ass.questions?.map((q, idx) => (
-                      <li key={idx} className="flex items-start gap-2">
-                        <span className="text-forge-600 font-bold">Q{idx + 1}:</span>
-                        <span>{q}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-
-                {ass.success_criteria?.length > 0 && (
-                  <div className="pt-2">
-                    <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-700 mb-1.5">
-                      Success Criteria (Mastery)
-                    </h4>
-                    <ul className="space-y-1 text-xs text-slate-600">
-                      {ass.success_criteria.map((crit, idx) => (
-                        <li key={idx} className="flex items-start gap-2">
-                          <span className="text-emerald-600">✓</span>
-                          <span>{crit}</span>
-                        </li>
+            {activeSection === "Overview" && (
+              <div className="space-y-4 text-sm text-[#3d4667]">
+                <p>
+                  <strong>{content.title}</strong> is a {content.duration_minutes}-minute Grade{" "}
+                  {content.grade} {content.subject} lesson covering {content.sections?.length || 0}{" "}
+                  instructional phases.
+                </p>
+                {content.materials?.length > 0 && (
+                  <div>
+                    <h4 className="font-bold text-[#111536] mb-1.5">Materials & Resources</h4>
+                    <ul className="list-disc pl-5 space-y-1">
+                      {content.materials.map((m, i) => (
+                        <li key={i}>{m}</li>
                       ))}
                     </ul>
                   </div>
                 )}
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* Section 5: Critic Audit */}
-      {tab === "quality" && (
-        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs space-y-6 no-print">
-          <div className="flex items-center justify-between pb-4 border-b border-slate-100">
-            <div>
-              <h3 className="font-bold text-slate-900 text-lg">
-                Critic & Validator Reflection Audit
-              </h3>
-              <p className="text-sm text-slate-500">
-                Automated pedagogical quality score and schema validation report.
-              </p>
-            </div>
-            <span
-              className={`rounded-full px-4 py-1 text-sm font-bold ${
-                passed ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"
-              }`}
-            >
-              {passed ? "Quality Check Passed" : "Needs Review"}
-            </span>
-          </div>
-
-          <div>
-            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">
-              Identified Issues & Repair Recommendations
-            </h4>
-            {content.review?.issues && content.review.issues.length > 0 ? (
-              <div className="space-y-3">
-                {content.review.issues.map((iss, i) => (
-                  <div key={i} className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm">
-                    <div className="flex items-center gap-2 font-semibold text-slate-800">
-                      <span
-                        className={`rounded px-1.5 py-0.5 text-[10px] uppercase font-bold ${
-                          iss.severity === "high"
-                            ? "bg-red-100 text-red-700"
-                            : iss.severity === "medium"
-                            ? "bg-amber-100 text-amber-700"
-                            : "bg-slate-200 text-slate-700"
-                        }`}
-                      >
-                        {iss.severity}
-                      </span>
-                      <span>{iss.issue}</span>
+                {content.vocabulary?.length > 0 && (
+                  <div>
+                    <h4 className="font-bold text-[#111536] mb-1.5">Key Vocabulary</h4>
+                    <div className="flex flex-wrap gap-1.5">
+                      {content.vocabulary.map((v, i) => (
+                        <span
+                          key={i}
+                          className="rounded-full bg-[#eeebff] px-2.5 py-0.5 text-xs font-semibold text-[#4c3bd3]"
+                        >
+                          {v}
+                        </span>
+                      ))}
                     </div>
-                    {iss.recommendation && (
-                      <p className="mt-1.5 text-xs text-slate-600 pl-2 border-l-2 border-forge-500">
-                        {iss.recommendation}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {activeSection === "Learning Objectives" && (
+              <ul className="space-y-3">
+                {content.objectives?.map((obj, i) => (
+                  <li
+                    key={obj.id || i}
+                    className="flex items-start gap-3 rounded-[12px] border border-[#edf0fa] p-3 text-sm text-[#111536]"
+                  >
+                    <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-[#eeebff] text-xs font-extrabold text-[#5140e8]">
+                      {i + 1}
+                    </span>
+                    <span>{obj.text}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            {activeSection === "Standards Alignment" && (
+              <div className="space-y-3">
+                {content.standards?.map((std, i) => (
+                  <div key={i} className="rounded-[12px] border border-[#e4e7f7] bg-[#f7f8ff] p-4">
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono text-sm font-bold text-[#111536]">{std.code}</span>
+                      <span className="rounded-full bg-[#e0f6e9] px-2.5 py-0.5 text-[11px] font-bold text-[#087c4c]">
+                        Grounded
+                      </span>
+                    </div>
+                    {std.description && (
+                      <p className="mt-1.5 text-xs text-[#3d4667]">{std.description}</p>
+                    )}
+                    {std.evidence?.length > 0 && (
+                      <p className="mt-2 text-xs text-[#65708f]">
+                        <strong>Evidence:</strong> {std.evidence.join("; ")}
                       </p>
                     )}
                   </div>
                 ))}
               </div>
-            ) : (
-              <p className="text-emerald-700 text-sm font-medium flex items-center gap-2">
-                <CheckCircleIcon className="h-4 w-4" />
-                No pedagogical issues or standard misalignments detected.
-              </p>
             )}
+
+            {activeSection === "Instructional Plan" && (
+              <div className="space-y-4">
+                {/* Proportional 5E Pacing Bar */}
+                {content.sections?.length > 0 && (
+                  <div className="flex h-8 w-full overflow-hidden rounded-[10px] gap-1">
+                    {content.sections.map((sec, idx) => {
+                      const pct = Math.max(
+                        10,
+                        Math.round(((sec.duration_minutes || 0) / totalSectionMins) * 100),
+                      );
+                      return (
+                        <div
+                          key={sec.id || idx}
+                          style={{ width: `${pct}%` }}
+                          className={`${TIMELINE_COLORS[idx % TIMELINE_COLORS.length]} flex items-center justify-between px-2 text-[11px] font-bold truncate`}
+                          title={`${sec.title} (${sec.duration_minutes}m)`}
+                        >
+                          <span className="truncate">{sec.title}</span>
+                          <span className="ml-1 font-mono opacity-85">{sec.duration_minutes}m</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {content.sections?.map((sec, idx) => {
+                  const secKey = sec.id || `sec-${idx}`;
+                  return (
+                    <div
+                      key={secKey}
+                      className="rounded-[14px] border border-[#e4e7f7] p-4 space-y-3"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5">
+                          <span className="grid h-6 w-6 place-items-center rounded-full bg-[#5140e8] text-xs font-bold text-white">
+                            {idx + 1}
+                          </span>
+                          <h4 className="font-bold text-[#111536]">{sec.title}</h4>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="rounded-full bg-[#eeebff] px-2.5 py-0.5 font-mono text-xs font-bold text-[#4c3bd3]">
+                            {sec.duration_minutes} min
+                          </span>
+                          {token && lessonId && onRegenerated && (
+                            <button
+                              type="button"
+                              disabled={regenSectionId !== null}
+                              onClick={() => handleRegenerateSection(secKey)}
+                              className="rounded-lg border border-[#e4e7f7] px-2 py-1 text-[11px] font-semibold text-[#65708f] hover:text-[#5140e8]"
+                            >
+                              {regenSectionId === secKey ? "Regenerating…" : "↻ Regenerate"}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="grid gap-3 sm:grid-cols-2 text-xs">
+                        <div className="rounded-[10px] bg-[#f7f8ff] p-3">
+                          <div className="font-bold text-[#5140e8] mb-1">Teacher Actions</div>
+                          <ul className="space-y-1 text-[#3d4667]">
+                            {sec.teacher_actions?.map((a, i) => (
+                              <li key={i}>• {a}</li>
+                            ))}
+                          </ul>
+                        </div>
+                        <div className="rounded-[10px] bg-[#f2fbf7] p-3">
+                          <div className="font-bold text-[#169b62] mb-1">Student Actions</div>
+                          <ul className="space-y-1 text-[#3d4667]">
+                            {sec.student_actions?.map((a, i) => (
+                              <li key={i}>• {a}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {activeSection === "Differentiation" && (
+              <div className="grid gap-3">
+                {[
+                  { title: "ELL Supports", items: content.differentiation?.ell, bg: "bg-[#f0efff]" },
+                  { title: "IEP / Accommodations", items: content.differentiation?.iep, bg: "bg-[#fff8eb]" },
+                  { title: "Gifted Extensions", items: content.differentiation?.gifted, bg: "bg-[#e0f6e9]/50" },
+                ].map((grp) => (
+                  <div key={grp.title} className={`rounded-[12px] ${grp.bg} p-4`}>
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-[#111536] mb-2">
+                      {grp.title}
+                    </h4>
+                    <ul className="space-y-1 text-sm text-[#3d4667]">
+                      {grp.items?.length ? (
+                        grp.items.map((x, i) => <li key={i}>• {x}</li>)
+                      ) : (
+                        <li className="italic text-[#65708f]">None specified for this profile.</li>
+                      )}
+                    </ul>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {activeSection === "Assessment" && (
+              <div className="space-y-3">
+                {content.assessments?.map((ass, i) => (
+                  <div key={ass.id || i} className="rounded-[12px] border border-[#e4e7f7] p-4 space-y-2">
+                    <span className="rounded-full bg-[#eeebff] px-2.5 py-0.5 text-[11px] font-bold uppercase text-[#4c3bd3]">
+                      {ass.type}
+                    </span>
+                    <ul className="space-y-1 text-sm text-[#111536]">
+                      {ass.questions?.map((q, idx) => (
+                        <li key={idx}>
+                          <strong>Q{idx + 1}:</strong> {q}
+                        </li>
+                      ))}
+                    </ul>
+                    {ass.success_criteria?.length > 0 && (
+                      <div className="pt-1 text-xs text-[#169b62]">
+                        <strong>Success Criteria:</strong> {ass.success_criteria.join(" · ")}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {activeSection === "Critic Audit" && (
+              <div className="space-y-3">
+                <div className="rounded-[12px] bg-[#f0efff] p-3 text-xs font-semibold text-[#4436c7]">
+                  Critic Score: {Math.round(score * 100)}% ·{" "}
+                  {passed ? "Passed quality gate" : "Needs review"}
+                </div>
+                {content.review?.issues?.length ? (
+                  content.review.issues.map((iss, i) => (
+                    <div key={i} className="rounded-[12px] border border-[#e4e7f7] p-3 text-xs">
+                      <span className="font-bold uppercase text-[#b62745] mr-2">
+                        [{iss.severity}]
+                      </span>
+                      <span className="text-[#111536] font-semibold">{iss.issue}</span>
+                      {iss.recommendation && (
+                        <p className="mt-1 text-[#65708f]">{iss.recommendation}</p>
+                      )}
+                    </div>
+                  ))
+                ) : (
+                  <p className="text-sm text-[#169b62] font-semibold">
+                    ✓ No pedagogical or alignment issues detected.
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Right: Quality Check & Exports */}
+          <div className="rounded-[17px] border border-[#e4e7f7] bg-white p-4 shadow-[0_8px_24px_rgba(42,42,108,0.06)] h-fit space-y-3 no-print">
+            <h3 className="text-[15px] font-bold text-[#111536]">Quality check</h3>
+            <div className="rounded-[12px] bg-[#e0f6e9] px-3 py-2.5 text-xs font-bold text-[#087c4c]">
+              {passed ? "✓ Validation checks passed" : "⚠ Review recommended"}
+            </div>
+            <div className="divide-y divide-[#edf0fa] text-xs">
+              <div className="flex justify-between py-2.5">
+                <span className="text-[#65708f]">Duration</span>
+                <b className="text-[#111536]">{content.duration_minutes} min</b>
+              </div>
+              <div className="flex justify-between py-2.5">
+                <span className="text-[#65708f]">Sections</span>
+                <b className="text-[#111536]">{content.sections?.length || 0}</b>
+              </div>
+              <div className="flex justify-between py-2.5">
+                <span className="text-[#65708f]">Objectives</span>
+                <b className="text-[#111536]">{content.objectives?.length || 0}</b>
+              </div>
+              <div className="flex justify-between py-2.5">
+                <span className="text-[#65708f]">Critic Score</span>
+                <b className="text-[#111536]">{Math.round(score * 100)}%</b>
+              </div>
+            </div>
+
+            <div className="pt-2 border-t border-[#edf0fa] grid gap-1.5">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-[#65708f]">
+                Export Formats
+              </div>
+              <button
+                type="button"
+                onClick={() => handleExport("pdf")}
+                disabled={exporting !== null}
+                className="w-full rounded-[9px] border border-[#e4e7f7] py-2 text-xs font-semibold text-[#111536] hover:bg-[#f7f8ff]"
+              >
+                ↓ Printable HTML / PDF
+              </button>
+              <button
+                type="button"
+                onClick={() => handleExport("json")}
+                disabled={exporting !== null}
+                className="w-full rounded-[9px] border border-[#e4e7f7] py-2 text-xs font-semibold text-[#111536] hover:bg-[#f7f8ff]"
+              >
+                ↓ Structured JSON
+              </button>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="w-full rounded-[9px] border border-[#d9d5ff] py-2 text-xs font-bold text-[#5140e8] hover:bg-[#f0efff]"
+              >
+                Print Lesson Plan
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : (
+        /* Full Teacher-Ready Preview matching #view-preview */
+        <div className="rounded-[17px] border border-[#e4e7f7] bg-white p-6 shadow-[0_8px_24px_rgba(42,42,108,0.06)] space-y-6">
+          <div className="flex items-start justify-between gap-4 border-b border-[#edf0fa] pb-4">
+            <div>
+              <span className="rounded-full bg-[#e0f6e9] px-3 py-1 text-[11px] font-bold text-[#087c4c]">
+                Teacher-ready plan
+              </span>
+              <h2 className="mt-3 text-2xl font-extrabold text-[#111536]">{content.title}</h2>
+              <p className="text-sm text-[#65708f]">
+                Grade {content.grade} · {content.subject} · {content.duration_minutes} minutes
+              </p>
+            </div>
+            <div className="grid h-16 w-16 place-items-center rounded-[14px] bg-[#e9edff] text-3xl">
+              📚
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <h3 className="text-[15px] font-bold text-[#111536]">Learning objectives</h3>
+            <ul className="list-disc pl-5 space-y-1 text-sm text-[#3d4667]">
+              {content.objectives?.map((o, i) => (
+                <li key={i}>{o.text}</li>
+              ))}
+            </ul>
+          </div>
+
+          <div className="space-y-3">
+            <h3 className="text-[15px] font-bold text-[#111536]">Lesson flow</h3>
+            <div className="grid gap-3">
+              {content.sections?.map((sec, i) => (
+                <div key={sec.id || i} className="grid grid-cols-[54px_1fr] gap-3">
+                  <div className="text-xs font-extrabold text-[#5140e8] pt-0.5">
+                    {sec.duration_minutes}m
+                  </div>
+                  <div>
+                    <b className="text-sm text-[#111536]">{sec.title}</b>
+                    <p className="mt-1 text-xs text-[#65708f]">
+                      {sec.teacher_actions?.join(" · ")}
+                    </p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <h3 className="text-[15px] font-bold text-[#111536]">Differentiation</h3>
+            <p className="text-sm text-[#3d4667]">
+              ELL: {content.differentiation?.ell?.join("; ") || "—"} | IEP:{" "}
+              {content.differentiation?.iep?.join("; ") || "—"} | Gifted:{" "}
+              {content.differentiation?.gifted?.join("; ") || "—"}
+            </p>
           </div>
         </div>
       )}

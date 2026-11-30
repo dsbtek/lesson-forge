@@ -3,8 +3,19 @@
 @tailwind utilities;
 
 @layer base {
+  :root {
+    --ink: #111536;
+    --muted: #65708f;
+    --purple: #5140e8;
+    --purple2: #7464ff;
+    --line: #e4e7f7;
+    --bg: #f7f8ff;
+    --card: #ffffff;
+  }
   body {
-    @apply bg-slate-50 text-slate-900 selection:bg-forge-100 selection:text-forge-900;
+    background: var(--bg);
+    color: var(--ink);
+    @apply selection:bg-forge-100 selection:text-forge-900;
   }
 }
 

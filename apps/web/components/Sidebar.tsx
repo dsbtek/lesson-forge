@@ -1,246 +1,178 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React from "react";
 import Link from "next/link";
-import type { LessonSummary, UserProfile } from "@/lib/api";
-import {
-  BookOpenIcon,
-  ClockIcon,
-  DevicePhoneMobileIcon,
-  SparklesIcon,
-  VideoCameraIcon,
-} from "./Icons";
+import type { UserProfile } from "@/lib/api";
+
+export type WorkspaceView =
+  | "dashboard"
+  | "lessons"
+  | "create"
+  | "generation"
+  | "viewer"
+  | "templates"
+  | "curriculum"
+  | "activity"
+  | "settings";
 
 interface Props {
   open: boolean;
   onClose: () => void;
-  lessons: LessonSummary[];
-  loadingLessons: boolean;
+  activeView: WorkspaceView;
+  onSelectView: (view: WorkspaceView) => void;
   activeLessonId: string | null;
   user: UserProfile | null;
-  onNewLesson: () => void;
-  onSelectLesson: (lessonId: string) => void;
   onOpenAuth: () => void;
   onSignOut: () => void;
 }
 
+const NAV_ITEMS: { id: WorkspaceView; label: string; icon: string }[] = [
+  { id: "dashboard", label: "Overview", icon: "⌂" },
+  { id: "lessons", label: "My Lessons", icon: "▤" },
+  { id: "create", label: "Create Lesson", icon: "＋" },
+  { id: "templates", label: "Templates", icon: "▧" },
+  { id: "curriculum", label: "Curriculum Library", icon: "◎" },
+  { id: "activity", label: "AI Activity", icon: "⌁" },
+  { id: "settings", label: "Settings", icon: "⚙" },
+];
+
 export default function Sidebar({
   open,
   onClose,
-  lessons,
-  loadingLessons,
+  activeView,
+  onSelectView,
   activeLessonId,
   user,
-  onNewLesson,
-  onSelectLesson,
   onOpenAuth,
   onSignOut,
 }: Props) {
-  const [query, setQuery] = useState("");
+  const isNavActive = (id: WorkspaceView) => {
+    if (activeView === id) return true;
+    if (id === "activity" && activeView === "generation") return true;
+    if (id === "lessons" && activeView === "viewer") return true;
+    return false;
+  };
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return lessons;
-    return lessons.filter(
-      (l) =>
-        (l.title || "").toLowerCase().includes(q) ||
-        (l.subject || "").toLowerCase().includes(q) ||
-        (l.grade || "").toLowerCase().includes(q),
-    );
-  }, [lessons, query]);
+  const initials = (user?.full_name || user?.email || "LF")
+    .split(/[\s@]+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase())
+    .join("");
 
-  const content = (
-    <aside className="flex h-full w-72 flex-col border-r border-slate-200/90 bg-white">
+  const aside = (
+    <aside
+      className="flex h-full w-[236px] flex-col text-white px-[15px] py-6 gap-6"
+      style={{ background: "linear-gradient(180deg, #171b45, #111633)" }}
+    >
       {/* Brand */}
-      <div className="flex items-center justify-between border-b border-slate-100 px-4 py-4">
-        <div
+      <div className="flex items-center justify-between px-2 pb-2.5">
+        <button
+          type="button"
           onClick={() => {
-            onNewLesson();
+            onSelectView("dashboard");
             onClose();
           }}
-          className="flex items-center gap-2.5 cursor-pointer select-none"
+          className="flex items-center gap-2.5 font-extrabold text-[20px] tracking-tight text-white text-left"
         >
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-forge-600 via-forge-700 to-indigo-900 text-white shadow-sm shadow-forge-500/25">
-            <SparklesIcon className="h-4 w-4" />
-          </div>
-          <div>
-            <span className="font-extrabold tracking-tight text-slate-900 text-base">
-              Lesson<span className="text-forge-600">Forge</span>
-            </span>
-            <p className="text-[10px] font-semibold uppercase tracking-widest text-slate-400">
-              Educator Studio
-            </p>
-          </div>
-        </div>
+          <span className="text-[#8175ff] text-2xl leading-none">◈</span>
+          <span>LessonForge</span>
+        </button>
 
         <button
           type="button"
           onClick={onClose}
-          className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 lg:hidden"
-          aria-label="Close sidebar"
+          className="rounded-lg p-1 text-indigo-200 hover:bg-white/10 lg:hidden"
+          aria-label="Close navigation"
         >
           ✕
         </button>
       </div>
 
-      {/* Primary CTA & Studio Shortcuts */}
-      <div className="p-3 space-y-2 border-b border-slate-100">
-        <button
-          type="button"
-          onClick={() => {
-            onNewLesson();
-            onClose();
-          }}
-          className="flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-forge-700"
-        >
-          <SparklesIcon className="h-3.5 w-3.5" />
-          New Lesson Plan
-        </button>
+      {/* Primary Navigation */}
+      <nav className="grid gap-1.5" aria-label="Main navigation">
+        {NAV_ITEMS.map((item) => {
+          const active = isNavActive(item.id);
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => {
+                onSelectView(item.id);
+                onClose();
+              }}
+              className={`flex items-center gap-3 rounded-[12px] px-[13px] py-3 text-left text-sm transition ${
+                active
+                  ? "text-white font-semibold shadow-sm"
+                  : "text-[#dce0ff] hover:text-white hover:bg-white/10"
+              }`}
+              style={
+                active
+                  ? { background: "linear-gradient(100deg, #5746e8, #4536bd)" }
+                  : undefined
+              }
+            >
+              <span className="w-5 text-center text-[17px] leading-none">
+                {item.icon}
+              </span>
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
 
-        <div className="grid grid-cols-2 gap-1.5">
+        {/* Virtual Glass Board Links */}
+        <div className="mt-3 pt-3 border-t border-[#3b406a]/70 grid gap-1.5">
+          <div className="px-3 text-[10px] font-bold uppercase tracking-widest text-[#9aa1d8]">
+            Live Teaching
+          </div>
           <Link
             href={activeLessonId ? `/studio?lessonId=${activeLessonId}` : "/studio"}
-            className="flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-2 text-[11px] font-semibold text-slate-700 transition hover:border-forge-300 hover:bg-forge-50 hover:text-forge-800"
+            className="flex items-center gap-3 rounded-[12px] px-[13px] py-2.5 text-sm text-[#dce0ff] hover:text-white hover:bg-white/10 transition"
           >
-            <VideoCameraIcon className="h-3.5 w-3.5 text-forge-600" />
-            Glass Board
+            <span className="w-5 text-center text-[15px]">🎥</span>
+            <span>Glass Board</span>
           </Link>
           <Link
             href="/pad"
-            className="flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-2 text-[11px] font-semibold text-slate-700 transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-800"
+            className="flex items-center gap-3 rounded-[12px] px-[13px] py-2.5 text-sm text-[#dce0ff] hover:text-white hover:bg-white/10 transition"
           >
-            <DevicePhoneMobileIcon className="h-3.5 w-3.5 text-emerald-600" />
-            Mobile Pad
+            <span className="w-5 text-center text-[15px]">📱</span>
+            <span>Mobile Pad</span>
           </Link>
         </div>
-      </div>
-
-      {/* Search & Lessons List */}
-      <div className="flex-1 overflow-hidden flex flex-col px-3 pt-3">
-        <div className="mb-2">
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search lessons, grades, subjects…"
-            className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-800 placeholder-slate-400 focus:border-forge-500 focus:bg-white focus:outline-none"
-          />
-        </div>
-
-        <div className="flex items-center justify-between px-1 py-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-          <span>Lesson Library</span>
-          <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-600">
-            {lessons.length}
-          </span>
-        </div>
-
-        <div className="flex-1 overflow-y-auto space-y-1.5 pb-4">
-          {!user ? (
-            <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-4 text-center">
-              <BookOpenIcon className="mx-auto h-6 w-6 text-slate-400" />
-              <p className="mt-2 text-xs text-slate-600">
-                Sign in to save lessons and launch them on the Glass Board.
-              </p>
-              <button
-                type="button"
-                onClick={onOpenAuth}
-                className="mt-2.5 text-xs font-semibold text-forge-600 hover:underline"
-              >
-                Sign In / Register →
-              </button>
-            </div>
-          ) : loadingLessons ? (
-            <div className="space-y-2 p-1">
-              {[1, 2, 3].map((n) => (
-                <div key={n} className="h-16 animate-pulse rounded-xl bg-slate-100" />
-              ))}
-            </div>
-          ) : filtered.length === 0 ? (
-            <p className="px-2 py-4 text-xs text-slate-400 italic">
-              {lessons.length === 0 ? "No lessons created yet." : "No matching lessons."}
-            </p>
-          ) : (
-            filtered.map((lesson) => {
-              const active = lesson.id === activeLessonId;
-              return (
-                <div
-                  key={lesson.id}
-                  className={`group relative rounded-xl border p-2.5 transition ${
-                    active
-                      ? "border-forge-300 bg-forge-50/80 shadow-2xs"
-                      : "border-transparent hover:border-slate-200 hover:bg-slate-50"
-                  }`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onSelectLesson(lesson.id);
-                      onClose();
-                    }}
-                    className="w-full text-left"
-                  >
-                    <div className="line-clamp-2 pr-6 text-xs font-semibold text-slate-900">
-                      {lesson.title || "Untitled Lesson"}
-                    </div>
-                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500">
-                      {lesson.grade && (
-                        <span className="rounded bg-white border border-slate-200 px-1.5 py-0.5 font-medium text-slate-700">
-                          Gr {lesson.grade}
-                        </span>
-                      )}
-                      {lesson.subject && (
-                        <span className="rounded bg-amber-50 border border-amber-200/60 px-1.5 py-0.5 font-medium text-amber-800">
-                          {lesson.subject}
-                        </span>
-                      )}
-                      {lesson.duration_minutes && (
-                        <span className="inline-flex items-center gap-0.5 text-slate-500">
-                          <ClockIcon className="h-2.5 w-2.5" />
-                          {lesson.duration_minutes}m
-                        </span>
-                      )}
-                    </div>
-                  </button>
-
-                  <Link
-                    href={`/studio?lessonId=${lesson.id}`}
-                    title="Teach on Glass Board"
-                    className="absolute right-2 top-2 rounded-md border border-slate-200 bg-white p-1 text-slate-400 opacity-0 shadow-2xs transition group-hover:opacity-100 hover:border-forge-300 hover:text-forge-600"
-                  >
-                    <VideoCameraIcon className="h-3.5 w-3.5" />
-                  </Link>
-                </div>
-              );
-            })
-          )}
-        </div>
-      </div>
+      </nav>
 
       {/* Teacher Profile Footer */}
-      <div className="border-t border-slate-200 bg-slate-50/80 p-3">
+      <div className="mt-auto border-t border-[#3b406a] pt-[18px] px-[7px]">
         {user ? (
-          <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <p className="truncate text-xs font-bold text-slate-900">
-                {user.full_name || "Teacher"}
-              </p>
-              <p className="truncate text-[11px] text-slate-500">{user.email}</p>
+          <div className="flex items-center gap-2.5">
+            <div className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#dedaff] text-xs font-extrabold text-[#4536bd]">
+              {initials || "T"}
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-sm font-bold text-white">
+                {user.full_name || "Educator"}
+              </div>
+              <small className="block truncate text-[11px] text-[#c5c9eb]">
+                {user.email}
+              </small>
             </div>
             <button
               type="button"
               onClick={onSignOut}
-              className="shrink-0 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-100"
+              title="Sign Out"
+              className="rounded-lg border border-[#3b406a] px-2 py-1 text-[10px] font-semibold text-[#dce0ff] hover:bg-white/10"
             >
-              Sign Out
+              Out
             </button>
           </div>
         ) : (
           <button
             type="button"
             onClick={onOpenAuth}
-            className="w-full rounded-xl border border-slate-300 bg-white py-2 text-xs font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-50"
+            className="w-full rounded-[11px] bg-[#5746e8] py-2.5 text-xs font-bold text-white shadow-sm hover:bg-[#6a5af5] transition"
           >
-            Teacher Sign In / Register
+            Sign In / Register
           </button>
         )}
       </div>
@@ -249,15 +181,15 @@ export default function Sidebar({
 
   return (
     <>
-      <div className="hidden lg:block lg:shrink-0 no-print">{content}</div>
+      <div className="hidden lg:block lg:shrink-0 no-print">{aside}</div>
 
       {open && (
         <div className="fixed inset-0 z-40 flex lg:hidden no-print">
           <div
-            className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs"
+            className="fixed inset-0 bg-[#111536]/50 backdrop-blur-xs"
             onClick={onClose}
           />
-          <div className="relative z-10 h-full">{content}</div>
+          <div className="relative z-10 h-full">{aside}</div>
         </div>
       )}
     </>

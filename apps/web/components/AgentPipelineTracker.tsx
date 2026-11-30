@@ -9,7 +9,6 @@ import {
   type LessonVersion,
   type StreamEvent,
 } from "@/lib/api";
-import { CheckCircleIcon, RefreshIcon, SparklesIcon } from "./Icons";
 
 interface Props {
   token: string;
@@ -22,47 +21,16 @@ interface Props {
 interface PipelineStep {
   id: string;
   name: string;
-  role: string;
   agentHint: string;
-  description: string;
 }
 
 const STEPS: PipelineStep[] = [
-  {
-    id: "researcher",
-    name: "Curriculum Researcher",
-    role: "Hybrid RAG",
-    agentHint: "json-extractor",
-    description: "Aligns standards & retrieves curriculum evidence",
-  },
-  {
-    id: "designer",
-    name: "Lesson Designer",
-    role: "5E Architecture",
-    agentHint: "qwen2.5-1.5b",
-    description: "Builds pacing, teacher facilitation & student tasks",
-  },
-  {
-    id: "differentiation",
-    name: "Differentiation",
-    role: "Inclusion",
-    agentHint: "json-extractor",
-    description: "Generates ELL, IEP & Gifted adaptations",
-  },
-  {
-    id: "assessment",
-    name: "Assessment",
-    role: "Rubrics",
-    agentHint: "json-extractor",
-    description: "Creates aligned checks & mastery criteria",
-  },
-  {
-    id: "critic",
-    name: "Critic & Validator",
-    role: "Quality Gate",
-    agentHint: "deterministic",
-    description: "Audits alignment & enforces duration rules",
-  },
+  { id: "researcher", name: "Retrieving standards & resources", agentHint: "Hybrid RAG + json-extractor" },
+  { id: "designer", name: "Designing lesson structure", agentHint: "qwen2.5-1.5b" },
+  { id: "differentiation", name: "Adding differentiation strategies", agentHint: "json-extractor" },
+  { id: "assessment", name: "Creating assessments", agentHint: "json-extractor" },
+  { id: "critic", name: "Reviewing quality", agentHint: "json-extractor" },
+  { id: "validator", name: "Final validation", agentHint: "Deterministic rules" },
 ];
 
 export default function AgentPipelineTracker({
@@ -76,12 +44,13 @@ export default function AgentPipelineTracker({
   const [completedSteps, setCompletedSteps] = useState<Set<string>>(new Set());
   const [stepMeta, setStepMeta] = useState<Record<string, { model?: string; ctx?: number }>>({});
   const [progress, setProgress] = useState<number>(10);
+  const [liveMessage, setLiveMessage] = useState<string>("Connecting to LangGraph worker…");
   const [logs, setLogs] = useState<string[]>([]);
   const [revisions, setRevisions] = useState<number>(0);
   const [isFinishing, setIsFinishing] = useState(false);
 
   const appendLog = (msg: string) => {
-    setLogs((prev) => [msg, ...prev.slice(0, 24)]);
+    setLogs((prev) => [msg, ...prev.slice(0, 18)]);
   };
 
   const fetchAndComplete = async () => {
@@ -108,7 +77,7 @@ export default function AgentPipelineTracker({
 
   useEffect(() => {
     let unmounted = false;
-    appendLog(`Generation started (ID: ${generationId.slice(0, 8)}…)`);
+    appendLog(`generation.started (${generationId.slice(0, 8)}…)`);
 
     const pollInterval = setInterval(async () => {
       if (unmounted) return;
@@ -133,80 +102,66 @@ export default function AgentPipelineTracker({
       generationId,
       (ev: StreamEvent) => {
         if (unmounted) return;
-
-        const timestamp = new Date().toLocaleTimeString([], {
+        const ts = new Date().toLocaleTimeString([], {
           hour: "2-digit",
           minute: "2-digit",
           second: "2-digit",
         });
 
-        if (ev.agent) {
-          setActiveAgent(ev.agent);
-        }
-        if (ev.progress !== null && ev.progress !== undefined) {
-          setProgress(ev.progress);
-        }
+        if (ev.agent) setActiveAgent(ev.agent);
+        if (ev.progress !== null && ev.progress !== undefined) setProgress(ev.progress);
+        if (ev.message) setLiveMessage(ev.message);
 
         switch (ev.event) {
           case "agent.started":
-            appendLog(`[${timestamp}] ▸ ${ev.agent || "Agent"} started`);
+            appendLog(`${ts} · ▸ ${ev.agent || "agent"} started`);
             break;
           case "agent.completed":
             if (ev.agent) {
               setCompletedSteps((prev) => new Set([...prev, ev.agent!]));
-              const matchedStep = STEPS.find((s) =>
-                ev.agent!.toLowerCase().includes(s.id),
-              );
-              if (matchedStep && ev.data) {
-                const model =
-                  typeof ev.data.model === "string" ? ev.data.model : undefined;
+              const matched = STEPS.find((s) => ev.agent!.toLowerCase().includes(s.id));
+              if (matched && ev.data) {
+                const model = typeof ev.data.model === "string" ? ev.data.model : undefined;
                 const ctx =
                   typeof ev.data.context_tokens === "number"
                     ? ev.data.context_tokens
                     : undefined;
                 if (model || ctx) {
-                  setStepMeta((prev) => ({
-                    ...prev,
-                    [matchedStep.id]: { model, ctx },
-                  }));
+                  setStepMeta((prev) => ({ ...prev, [matched.id]: { model, ctx } }));
                 }
               }
             }
-            appendLog(
-              `[${timestamp}] ✓ ${ev.message || `${ev.agent || "Agent"} completed`}`,
-            );
+            appendLog(`${ts} · ✓ ${ev.message || `${ev.agent} completed`}`);
             break;
           case "retrieval.started":
-            appendLog(`[${timestamp}] 📚 Querying hybrid RAG knowledge base…`);
+            appendLog(`${ts} · Querying hybrid RAG standards store…`);
             break;
           case "retrieval.completed":
-            appendLog(`[${timestamp}] 🎯 ${ev.message || "RAG evidence retrieved"}`);
+            appendLog(`${ts} · ${ev.message || "RAG evidence retrieved"}`);
             break;
           case "repair.started":
             setRevisions((r) => r + 1);
-            appendLog(`[${timestamp}] 🔄 Quality reflection: initiating revision loop…`);
+            appendLog(`${ts} · Reflection loop: initiating revision…`);
             break;
           case "generation.completed":
             setProgress(100);
-            appendLog(`[${timestamp}] ✨ LessonForge completed generation!`);
+            appendLog(`${ts} · generation.completed`);
             fetchAndComplete();
             break;
           case "generation.failed": {
-            const errorDetail =
+            const detail =
               (ev.data && typeof ev.data.error === "string" && ev.data.error) ||
               ev.message ||
               "Generation pipeline failed.";
-            onError(errorDetail);
+            onError(detail);
             break;
           }
           default:
-            if (ev.message) {
-              appendLog(`[${timestamp}] ${ev.message}`);
-            }
+            if (ev.message) appendLog(`${ts} · ${ev.message}`);
         }
       },
       (err: Error) => {
-        appendLog(`⚠️ Stream sync note: ${err.message}. Polling active.`);
+        appendLog(`Stream note: ${err.message}. Polling active.`);
       },
     );
 
@@ -222,128 +177,129 @@ export default function AgentPipelineTracker({
       if (c.toLowerCase().includes(stepId)) return "done";
     }
     if (activeAgent.toLowerCase().includes(stepId)) return "active";
-    const activeIndex = STEPS.findIndex((s) =>
-      activeAgent.toLowerCase().includes(s.id),
-    );
+    const activeIndex = STEPS.findIndex((s) => activeAgent.toLowerCase().includes(s.id));
     if (activeIndex > index) return "done";
     return "pending";
   };
 
   return (
-    <div className="space-y-6 py-2">
-      {/* Header & Progress */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-3.5">
-            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br from-forge-600 to-indigo-800 text-white shadow-md shadow-forge-500/20">
-              <SparklesIcon className="h-5 w-5 animate-pulse" />
-            </div>
-            <div>
-              <h2 className="text-lg font-extrabold text-slate-900">
-                Forging Your Lesson Plan
-              </h2>
-              <p className="text-xs text-slate-500">
-                Sequential CPU-optimized LangGraph harness · 2048-token window
-              </p>
-            </div>
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <div className="text-[11px] font-extrabold uppercase tracking-[0.08em] text-[#5140e8]">
+            Agent workflow
           </div>
-
-          <div className="flex items-center gap-2">
-            {revisions > 0 && (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800">
-                <RefreshIcon className="h-3.5 w-3.5 animate-spin" />
-                Revision #{revisions}
-              </span>
-            )}
-            <span className="rounded-full bg-slate-100 px-3 py-1 font-mono text-xs font-bold text-slate-700">
-              {progress}%
+          <h1 className="mt-1 text-3xl font-extrabold tracking-tight text-[#111536]">
+            Generating your lesson plan
+          </h1>
+          <p className="mt-1 text-[15px] text-[#65708f]">
+            Watch the specialist agents collaborate in real time over SSE.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          {revisions > 0 && (
+            <span className="rounded-full bg-[#fff1d6] px-3 py-1 text-[11px] font-bold text-[#946000]">
+              Revision #{revisions}
             </span>
-          </div>
-        </div>
-
-        <div className="mt-5 h-2 w-full overflow-hidden rounded-full bg-slate-100">
-          <div
-            className="h-full rounded-full bg-gradient-to-r from-forge-600 via-indigo-500 to-emerald-500 transition-all duration-500 ease-out"
-            style={{ width: `${Math.max(progress, 8)}%` }}
-          />
-        </div>
-      </div>
-
-      {/* Pipeline Nodes */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-5">
-        {STEPS.map((step, idx) => {
-          const status = stepStatus(step.id, idx);
-          const meta = stepMeta[step.id];
-          return (
-            <div
-              key={step.id}
-              className={`relative flex flex-col justify-between rounded-2xl border p-4 transition-all duration-300 ${
-                status === "active"
-                  ? "border-forge-500 bg-white shadow-md ring-2 ring-forge-500/15"
-                  : status === "done"
-                  ? "border-emerald-200 bg-emerald-50/40"
-                  : "border-slate-200/80 bg-white/60 opacity-65"
-              }`}
-            >
-              <div>
-                <div className="flex items-center justify-between">
-                  <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    0{idx + 1} · {step.role}
-                  </span>
-                  {status === "done" ? (
-                    <CheckCircleIcon className="h-4 w-4 text-emerald-600" />
-                  ) : status === "active" ? (
-                    <span className="relative flex h-2.5 w-2.5">
-                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-forge-400 opacity-75" />
-                      <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-forge-600" />
-                    </span>
-                  ) : null}
-                </div>
-
-                <h3 className="mt-2 text-sm font-bold text-slate-900 leading-snug">
-                  {step.name}
-                </h3>
-                <p className="mt-1.5 text-xs text-slate-500 leading-relaxed">
-                  {step.description}
-                </p>
-              </div>
-
-              <div className="mt-3 flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100">
-                <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-600">
-                  {meta?.model || step.agentHint}
-                </span>
-                {meta?.ctx ? (
-                  <span className="rounded bg-forge-50 px-1.5 py-0.5 font-mono text-[10px] text-forge-700">
-                    {meta.ctx} tok
-                  </span>
-                ) : null}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Live Event Console */}
-      <div className="rounded-2xl border border-slate-800 bg-slate-950 p-4 text-slate-200 shadow-sm">
-        <div className="flex items-center justify-between pb-2.5 border-b border-slate-800">
-          <div className="flex items-center gap-2 text-xs font-semibold text-slate-400">
-            <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-            Live Agent Telemetry
-          </div>
-          <span className="text-[11px] text-slate-500 font-mono">
-            SSE · {generationId.slice(0, 8)}
+          )}
+          <span className="rounded-full bg-[#fff1d6] px-3 py-1 text-[11px] font-bold text-[#946000]">
+            In progress
           </span>
         </div>
-        <div className="mt-3 h-36 overflow-y-auto space-y-1.5 font-mono text-xs text-slate-300">
-          {logs.length === 0 ? (
-            <p className="text-slate-500 italic">Connecting to event stream…</p>
-          ) : (
-            logs.map((log, i) => (
-              <div key={i} className="leading-relaxed">
-                {log}
-              </div>
-            ))
-          )}
+      </div>
+
+      <div className="grid grid-cols-1 gap-[18px] lg:grid-cols-[1.7fr_0.8fr]">
+        {/* Left: Progress + Stepper */}
+        <div className="rounded-[17px] border border-[#e4e7f7] bg-white p-5 shadow-[0_8px_24px_rgba(42,42,108,0.06)]">
+          <div className="flex items-center justify-between">
+            <h2 className="text-[19px] font-bold text-[#111536]">Generation progress</h2>
+            <b className="font-mono text-sm text-[#111536]">{progress}%</b>
+          </div>
+
+          <div className="my-3 h-[7px] w-full overflow-hidden rounded-full bg-[#ecebfa]">
+            <div
+              className="h-full rounded-full transition-all duration-300"
+              style={{
+                width: `${Math.max(progress, 8)}%`,
+                background: "linear-gradient(90deg, #5140e8, #9d90ff)",
+              }}
+            />
+          </div>
+
+          <div className="mt-4 grid gap-3">
+            {STEPS.map((step, idx) => {
+              const status = stepStatus(step.id, idx);
+              const meta = stepMeta[step.id];
+              return (
+                <div
+                  key={step.id}
+                  className="grid grid-cols-[30px_1fr_auto] items-center gap-2.5 rounded-[12px] border border-[#e4e7f7] p-3"
+                >
+                  <div
+                    className={`grid h-7 w-7 place-items-center rounded-full text-xs font-extrabold ${
+                      status === "done"
+                        ? "bg-[#ddf6e8] text-[#169b62]"
+                        : "bg-[#eeebff] text-[#5140e8]"
+                    }`}
+                  >
+                    {status === "done" ? "✓" : idx + 1}
+                  </div>
+
+                  <div>
+                    <b className="text-sm text-[#111536]">{step.name}</b>
+                    <small className="block text-xs text-[#65708f]">
+                      {meta?.model || step.agentHint}
+                      {meta?.ctx ? ` · ${meta.ctx}/2048 tok` : ""}
+                    </small>
+                  </div>
+
+                  <span
+                    className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${
+                      status === "done"
+                        ? "bg-[#e0f6e9] text-[#087c4c]"
+                        : status === "active"
+                        ? "bg-[#eeebff] text-[#4c3bd3]"
+                        : "bg-[#eef0f8] text-[#65708f]"
+                    }`}
+                  >
+                    {status === "done"
+                      ? "Complete"
+                      : status === "active"
+                      ? "Active"
+                      : "Pending"}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Right: What's happening now + Log */}
+        <div className="space-y-[18px]">
+          <div className="rounded-[17px] border border-[#e4e7f7] bg-white p-5 shadow-[0_8px_24px_rgba(42,42,108,0.06)]">
+            <h2 className="text-[19px] font-bold text-[#111536]">What’s happening now?</h2>
+            <p className="mt-2 text-sm text-[#65708f]">{liveMessage}</p>
+            <div
+              className="mt-3 grid min-h-[150px] place-items-center rounded-[18px] text-[52px]"
+              style={{
+                background:
+                  "radial-gradient(circle at 55% 40%, #d5d0ff, transparent 50%), linear-gradient(135deg, #e5e2ff, #f7f6ff)",
+              }}
+            >
+              ✦ 🧠
+            </div>
+          </div>
+
+          <div className="rounded-[17px] border border-[#e4e7f7] bg-white p-5 shadow-[0_8px_24px_rgba(42,42,108,0.06)]">
+            <h2 className="text-[19px] font-bold text-[#111536] mb-3">Generation log</h2>
+            <div className="max-h-56 overflow-y-auto space-y-2 text-xs text-[#65708f] font-mono">
+              {logs.length === 0 ? (
+                <p className="italic">Waiting for events…</p>
+              ) : (
+                logs.map((log, i) => <div key={i}>• {log}</div>)
+              )}
+            </div>
+          </div>
         </div>
       </div>
     </div>
