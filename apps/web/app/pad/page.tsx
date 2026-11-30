@@ -47,6 +47,10 @@ function PadInner() {
 
   const [selectedInkIdx, setSelectedInkIdx] = useState(0);
   const [width, setWidth] = useState(4);
+  const [toolMode, setToolMode] = useState<"draw" | "pan">("draw");
+  const [scrollY, setScrollY] = useState(0);
+  const [canvasCssHeight, setCanvasCssHeight] = useState(600);
+
   const [activeCue, setActiveCue] = useState<LessonCue | null>(null);
   const [isPortrait, setIsPortrait] = useState(false);
   const [hideRotateHint, setHideRotateHint] = useState(false);
@@ -56,7 +60,12 @@ function PadInner() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const strokesRef = useRef<BoardStroke[]>([]);
+  const scrollYRef = useRef<number>(0);
   const drawingStrokeIdRef = useRef<string | null>(null);
+
+  // Multi-touch / pan tracking
+  const activePointersRef = useRef<Map<number, { y: number }>>(new Map());
+  const panLastYRef = useRef<number | null>(null);
 
   const redraw = useCallback(() => {
     const canvas = canvasRef.current;
@@ -69,9 +78,31 @@ function PadInner() {
       ctx,
       toPaperStrokes(strokesRef.current),
       { x: 0, y: 0, w: canvas.width, h: canvas.height },
-      { glow: false, scaleWidth: canvas.width / 1280 },
+      {
+        glow: false,
+        scaleWidth: canvas.width / 1280,
+        scrollY: scrollYRef.current,
+      },
     );
   }, []);
+
+  const sendWs = useCallback((payload: Record<string, unknown>) => {
+    const ws = wsRef.current;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify(payload));
+    }
+  }, []);
+
+  const updateScroll = useCallback(
+    (nextScroll: number) => {
+      const clamped = Math.max(0, Math.min(100, nextScroll));
+      scrollYRef.current = clamped;
+      setScrollY(clamped);
+      redraw();
+      sendWs({ type: "scroll_update", scroll_y: clamped });
+    },
+    [redraw, sendWs],
+  );
 
   // Track portrait vs landscape orientation
   useEffect(() => {
@@ -97,6 +128,7 @@ function PadInner() {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       canvas.width = Math.max(1, Math.round(rect.width * dpr));
       canvas.height = Math.max(1, Math.round(rect.height * dpr));
+      setCanvasCssHeight(Math.max(1, rect.height));
       redraw();
     };
     syncSize();
@@ -138,11 +170,19 @@ function PadInner() {
         const msg = JSON.parse(ev.data);
         if (msg.type === "state") {
           strokesRef.current = Array.isArray(msg.strokes) ? msg.strokes : [];
+          const sy = Number(msg.scroll_y || 0);
+          scrollYRef.current = sy;
+          setScrollY(sy);
           setStudioCount(Number(msg.studio_count || 0));
           setActiveCue(msg.active_cue || null);
           redraw();
         } else if (msg.type === "presence") {
           setStudioCount(Number(msg.studio_count || 0));
+        } else if (msg.type === "scroll_update") {
+          const sy = Number(msg.scroll_y || 0);
+          scrollYRef.current = sy;
+          setScrollY(sy);
+          redraw();
         } else if (msg.type === "stroke_start") {
           strokesRef.current.push({
             id: msg.stroke_id,
@@ -165,6 +205,8 @@ function PadInner() {
           redraw();
         } else if (msg.type === "clear") {
           strokesRef.current = [];
+          scrollYRef.current = 0;
+          setScrollY(0);
           redraw();
         } else if (msg.type === "cue_update") {
           setActiveCue(msg.cue || null);
@@ -180,13 +222,6 @@ function PadInner() {
     };
   }, [roomId, redraw]);
 
-  const sendWs = (payload: Record<string, unknown>) => {
-    const ws = wsRef.current;
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify(payload));
-    }
-  };
-
   const toggleLandscapeFullscreen = async () => {
     try {
       if (!document.fullscreenElement && containerRef.current?.requestFullscreen) {
@@ -199,21 +234,30 @@ function PadInner() {
         await document.exitFullscreen();
       }
     } catch {
-      // Orientation lock not supported on all mobile browsers (e.g. iOS Safari)
+      // Orientation lock not supported on all mobile browsers
     }
   };
 
-  const toNormalized = (e: React.PointerEvent<HTMLCanvasElement>) => {
+  const toDocNormalized = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     const x = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-    const y = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
-    return { x, y };
+    const screenY = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+    return { x, y: scrollYRef.current + screenY };
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
-    const { x, y } = toNormalized(e);
+    activePointersRef.current.set(e.pointerId, { y: e.clientY });
+
+    // Two-finger touch OR Pan tool mode -> drag paper vertically
+    if (toolMode === "pan" || activePointersRef.current.size >= 2) {
+      drawingStrokeIdRef.current = null;
+      panLastYRef.current = e.clientY;
+      return;
+    }
+
+    const { x, y } = toDocNormalized(e);
     const strokeId =
       typeof crypto !== "undefined" && crypto.randomUUID
         ? crypto.randomUUID()
@@ -240,10 +284,28 @@ function PadInner() {
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!activePointersRef.current.has(e.pointerId)) return;
+    e.preventDefault();
+
+    // Pan mode or 2-finger drag: drag page up to reveal fresh paper below
+    if (toolMode === "pan" || activePointersRef.current.size >= 2) {
+      const prevY =
+        panLastYRef.current ??
+        activePointersRef.current.get(e.pointerId)?.y ??
+        e.clientY;
+      const dy = prevY - e.clientY; // dragging finger UP -> positive dy -> scroll down
+      panLastYRef.current = e.clientY;
+      activePointersRef.current.set(e.pointerId, { y: e.clientY });
+      const rect = e.currentTarget.getBoundingClientRect();
+      if (rect.height > 0 && Math.abs(dy) > 0.5) {
+        updateScroll(scrollYRef.current + dy / rect.height);
+      }
+      return;
+    }
+
     const strokeId = drawingStrokeIdRef.current;
     if (!strokeId) return;
-    e.preventDefault();
-    const { x, y } = toNormalized(e);
+    const { x, y } = toDocNormalized(e);
     const target = strokesRef.current.find((s) => s.id === strokeId);
     if (target) {
       target.points.push({ x, y });
@@ -253,12 +315,25 @@ function PadInner() {
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    activePointersRef.current.delete(e.pointerId);
+    if (activePointersRef.current.size === 0) {
+      panLastYRef.current = null;
+    }
     const strokeId = drawingStrokeIdRef.current;
     if (!strokeId) return;
     e.preventDefault();
     drawingStrokeIdRef.current = null;
     sendWs({ type: "stroke_end", stroke_id: strokeId });
   };
+
+  const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.height > 0) {
+      updateScroll(scrollYRef.current + e.deltaY / rect.height);
+    }
+  };
+
+  const lineOffsetPx = -((scrollY * canvasCssHeight) % 32);
 
   return (
     <div
@@ -344,7 +419,9 @@ function PadInner() {
 
       {isPortrait && !hideRotateHint && (
         <div className="flex items-center justify-between bg-amber-50 border-b border-amber-200 px-3 py-1 text-[11px] text-amber-900">
-          <span>Rotate phone to <strong>landscape</strong> for full 16:9 paper view.</span>
+          <span>
+            Rotate phone to <strong>landscape</strong> for full paper view.
+          </span>
           <button
             type="button"
             onClick={() => setHideRotateHint(true)}
@@ -355,18 +432,18 @@ function PadInner() {
         </div>
       )}
 
-      {/* Full-Screen Paper Canvas */}
-      <main className="relative flex flex-1 items-center justify-center p-1 sm:p-2 overflow-hidden">
+      {/* Full-Screen Infinite-Scroll Ruled Paper Canvas */}
+      <main className="relative flex flex-1 p-0.5 overflow-hidden">
         <div
-          className="relative aspect-video h-full max-h-full w-auto max-w-full rounded-xl border border-stone-300 bg-[#FCFBF7] shadow-lg overflow-hidden"
+          className="relative h-full w-full rounded-lg border border-stone-300 bg-[#FCFBF7] shadow-md overflow-hidden"
           style={{
             backgroundImage:
-              "radial-gradient(rgba(120, 113, 108, 0.22) 1px, transparent 1px)",
-            backgroundSize: "22px 22px",
+              "repeating-linear-gradient(to bottom, transparent 0px, transparent 31px, rgba(148, 163, 184, 0.35) 31px, rgba(148, 163, 184, 0.35) 32px)",
+            backgroundPosition: `0px ${lineOffsetPx}px`,
           }}
         >
           {/* Subtle notebook margin line */}
-          <div className="pointer-events-none absolute inset-y-0 left-8 w-px bg-rose-200/70" />
+          <div className="pointer-events-none absolute inset-y-0 left-9 w-px bg-rose-300/75" />
 
           <canvas
             ref={canvasRef}
@@ -374,29 +451,70 @@ function PadInner() {
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
             onPointerCancel={handlePointerUp}
-            className="h-full w-full touch-none cursor-crosshair"
+            onWheel={handleWheel}
+            className={`h-full w-full touch-none ${
+              toolMode === "pan" ? "cursor-grab active:cursor-grabbing" : "cursor-crosshair"
+            }`}
           />
 
-          <div className="pointer-events-none absolute bottom-1.5 right-2.5 font-mono text-[10px] text-stone-400">
-            Paper · {roomId}
+          <div className="pointer-events-none absolute bottom-1.5 right-2.5 rounded bg-[#FCFBF7]/85 px-1.5 py-0.5 font-mono text-[10px] text-stone-500">
+            Page {(scrollY + 1).toFixed(1)} · {roomId}
           </div>
         </div>
       </main>
 
-      {/* Slim Floating Pen & Paper Controls */}
+      {/* Slim Floating Pen, Scroll & Paper Controls */}
       <footer className="border-t border-stone-300/80 bg-stone-100/95 px-2.5 py-1.5">
-        <div className="mx-auto flex max-w-4xl items-center justify-between gap-2">
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2">
+          {/* Pen vs Drag/Scroll Mode */}
+          <div className="flex items-center gap-1 rounded-lg bg-stone-200/90 p-0.5">
+            <button
+              type="button"
+              onClick={() => setToolMode("draw")}
+              className={`rounded-md px-2.5 py-1 text-[11px] font-bold transition ${
+                toolMode === "draw"
+                  ? "bg-slate-900 text-white shadow-2xs"
+                  : "text-slate-700 hover:bg-stone-300/60"
+              }`}
+            >
+              Write
+            </button>
+            <button
+              type="button"
+              onClick={() => setToolMode("pan")}
+              className={`rounded-md px-2.5 py-1 text-[11px] font-bold transition ${
+                toolMode === "pan"
+                  ? "bg-forge-600 text-white shadow-2xs"
+                  : "text-slate-700 hover:bg-stone-300/60"
+              }`}
+              title="Drag paper up/down (or use 2 fingers anytime)"
+            >
+              Drag Page
+            </button>
+            <button
+              type="button"
+              onClick={() => updateScroll(scrollYRef.current + 0.65)}
+              className="rounded-md bg-white/90 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-white"
+              title="Scroll down for fresh paper"
+            >
+              + Space
+            </button>
+          </div>
+
           {/* Ink Colors */}
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
             {PAPER_INKS.map((ink, idx) => (
               <button
                 key={ink.name}
                 type="button"
                 aria-label={ink.name}
-                onClick={() => setSelectedInkIdx(idx)}
+                onClick={() => {
+                  setSelectedInkIdx(idx);
+                  setToolMode("draw");
+                }}
                 style={{ backgroundColor: ink.paperColor }}
                 className={`h-6 w-6 rounded-full transition ${
-                  selectedInkIdx === idx
+                  selectedInkIdx === idx && toolMode === "draw"
                     ? "ring-2 ring-slate-900 ring-offset-2 ring-offset-stone-100 scale-110"
                     : "opacity-75 hover:opacity-100"
                 }`}
@@ -405,7 +523,7 @@ function PadInner() {
           </div>
 
           {/* Pen Widths */}
-          <div className="flex items-center gap-1 rounded-lg bg-stone-200/80 p-0.5">
+          <div className="hidden sm:flex items-center gap-1 rounded-lg bg-stone-200/80 p-0.5">
             {[3, 6, 10].map((w) => (
               <button
                 key={w}
@@ -429,10 +547,10 @@ function PadInner() {
             <button
               type="button"
               onClick={() => sendWs({ type: "undo" })}
-              className="inline-flex items-center gap-1 rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-stone-50"
+              className="inline-flex items-center gap-1 rounded-lg border border-stone-300 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-stone-50"
+              aria-label="Undo"
             >
               <UndoIcon className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Undo</span>
             </button>
             <button
               type="button"

@@ -30,6 +30,14 @@ def _clamp01(val: Any) -> float:
     return max(0.0, min(1.0, num))
 
 
+def _clamp_y(val: Any) -> float:
+    try:
+        num = float(val)
+    except (TypeError, ValueError):
+        return 0.0
+    return max(0.0, min(100.0, num))
+
+
 @dataclass
 class _ClientConn:
     ws: WebSocket
@@ -42,6 +50,7 @@ class BoardRoom:
     strokes: list[dict[str, Any]] = field(default_factory=list)
     redo_stack: list[dict[str, Any]] = field(default_factory=list)
     active_cue: dict[str, Any] | None = None
+    scroll_y: float = 0.0
     clients: list[_ClientConn] = field(default_factory=list)
 
     @property
@@ -60,6 +69,7 @@ class BoardRoom:
             "can_undo": len(self.strokes) > 0,
             "can_redo": len(self.redo_stack) > 0,
             "active_cue": self.active_cue,
+            "scroll_y": self.scroll_y,
             "pad_count": self.pad_count,
             "studio_count": self.studio_count,
         }
@@ -181,7 +191,7 @@ async def board_websocket(
                 except (TypeError, ValueError):
                     width = 4.0
                 x = _clamp01(msg.get("x"))
-                y = _clamp01(msg.get("y"))
+                y = _clamp_y(msg.get("y"))
                 room.strokes.append(
                     {
                         "id": stroke_id,
@@ -207,7 +217,7 @@ async def board_websocket(
             elif msg_type == "stroke_point":
                 stroke_id = str(msg.get("stroke_id") or "")
                 x = _clamp01(msg.get("x"))
-                y = _clamp01(msg.get("y"))
+                y = _clamp_y(msg.get("y"))
                 for s in reversed(room.strokes):
                     if s["id"] == stroke_id:
                         s["points"].append({"x": x, "y": y})
@@ -234,7 +244,16 @@ async def board_websocket(
             elif msg_type == "clear":
                 room.strokes.clear()
                 room.redo_stack.clear()
+                room.scroll_y = 0.0
                 await room_manager.broadcast(room, {"type": "clear"})
+
+            elif msg_type == "scroll_update":
+                room.scroll_y = _clamp_y(msg.get("scroll_y"))
+                await room_manager.broadcast(
+                    room,
+                    {"type": "scroll_update", "scroll_y": room.scroll_y},
+                    exclude=websocket,
+                )
 
             elif msg_type == "undo":
                 if room.strokes:

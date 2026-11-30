@@ -75,6 +75,7 @@ function StudioInner() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const strokesRef = useRef<BoardStroke[]>([]);
+  const scrollYRef = useRef<number>(0);
 
   // Sync roomId to URL query string so refreshes keep the same room
   useEffect(() => {
@@ -210,9 +211,12 @@ function StudioInner() {
         const msg = JSON.parse(ev.data);
         if (msg.type === "state") {
           strokesRef.current = Array.isArray(msg.strokes) ? msg.strokes : [];
+          scrollYRef.current = Number(msg.scroll_y || 0);
           setPadCount(Number(msg.pad_count || 0));
         } else if (msg.type === "presence") {
           setPadCount(Number(msg.pad_count || 0));
+        } else if (msg.type === "scroll_update") {
+          scrollYRef.current = Number(msg.scroll_y || 0);
         } else if (msg.type === "stroke_start") {
           strokesRef.current.push({
             id: msg.stroke_id,
@@ -229,6 +233,7 @@ function StudioInner() {
           strokesRef.current.push(msg.stroke);
         } else if (msg.type === "clear") {
           strokesRef.current = [];
+          scrollYRef.current = 0;
         }
       } catch {
         // Ignore malformed packets
@@ -308,7 +313,7 @@ function StudioInner() {
             ctx,
             strokesRef.current,
             { x: bx, y: by, w: bw, h: bh },
-            { glow: true, scaleWidth: 1.2 },
+            { glow: true, scaleWidth: 1.2, scrollY: scrollYRef.current },
           );
 
           // 4. Render Pinned Lesson Cue Overlay (top-left of board)
@@ -375,7 +380,7 @@ function StudioInner() {
     const nx = (e.clientX - rect.left) / rect.width;
     const ny = (e.clientY - rect.top) / rect.height;
     const bx = Math.max(0, Math.min(1, (nx - boardRect.x) / boardRect.w));
-    const by = Math.max(0, Math.min(1, (ny - boardRect.y) / boardRect.h));
+    const by = Math.max(0, (ny - boardRect.y) / boardRect.h + scrollYRef.current);
     return { x: bx, y: by };
   };
 

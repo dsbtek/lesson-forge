@@ -58,10 +58,13 @@ export function drawStrokesOnCanvas(
   ctx: CanvasRenderingContext2D,
   strokes: BoardStroke[],
   rectPx: { x: number; y: number; w: number; h: number },
-  options: { glow?: boolean; scaleWidth?: number } = {},
+  options: { glow?: boolean; scaleWidth?: number; scrollY?: number } = {},
 ): void {
-  const { glow = true, scaleWidth = 1 } = options;
+  const { glow = true, scaleWidth = 1, scrollY = 0 } = options;
   ctx.save();
+  ctx.beginPath();
+  ctx.rect(rectPx.x, rectPx.y, rectPx.w, rectPx.h);
+  ctx.clip();
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
 
@@ -82,7 +85,7 @@ export function drawStrokesOnCanvas(
 
     if (pts.length === 1) {
       const px = rectPx.x + pts[0].x * rectPx.w;
-      const py = rectPx.y + pts[0].y * rectPx.h;
+      const py = rectPx.y + (pts[0].y - scrollY) * rectPx.h;
       ctx.beginPath();
       ctx.arc(px, py, (ctx.lineWidth || 4) / 2, 0, Math.PI * 2);
       ctx.fill();
@@ -91,19 +94,23 @@ export function drawStrokesOnCanvas(
 
     ctx.beginPath();
     const x0 = rectPx.x + pts[0].x * rectPx.w;
-    const y0 = rectPx.y + pts[0].y * rectPx.h;
+    const y0 = rectPx.y + (pts[0].y - scrollY) * rectPx.h;
     ctx.moveTo(x0, y0);
 
     for (let i = 1; i < pts.length - 1; i++) {
       const xc = rectPx.x + ((pts[i].x + pts[i + 1].x) / 2) * rectPx.w;
-      const yc = rectPx.y + ((pts[i].y + pts[i + 1].y) / 2) * rectPx.h;
+      const yc =
+        rectPx.y + (((pts[i].y + pts[i + 1].y) / 2) - scrollY) * rectPx.h;
       const xi = rectPx.x + pts[i].x * rectPx.w;
-      const yi = rectPx.y + pts[i].y * rectPx.h;
+      const yi = rectPx.y + (pts[i].y - scrollY) * rectPx.h;
       ctx.quadraticCurveTo(xi, yi, xc, yc);
     }
 
     const last = pts[pts.length - 1];
-    ctx.lineTo(rectPx.x + last.x * rectPx.w, rectPx.y + last.y * rectPx.h);
+    ctx.lineTo(
+      rectPx.x + last.x * rectPx.w,
+      rectPx.y + (last.y - scrollY) * rectPx.h,
+    );
     ctx.stroke();
   }
 
