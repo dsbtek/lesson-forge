@@ -51,12 +51,27 @@ export interface GenerateResponse {
 export interface GenerationStatus {
   id: string;
   lesson_id: string;
+  lesson_title?: string | null;
   status: string;
   revision: number;
   quality_score?: number | null;
   error?: string | null;
   started_at?: string | null;
   completed_at?: string | null;
+}
+
+export interface DashboardStats {
+  total_lessons: number;
+  ready_lessons: number;
+  avg_quality_score?: number | null;
+  total_exports: number;
+}
+
+export interface CurriculumSummary {
+  rag_enabled: boolean;
+  embedding_model: string;
+  total_chunks: number;
+  sources: { source: string; chunks: number }[];
 }
 
 export interface StandardRef {
@@ -135,6 +150,9 @@ export interface LessonSummary {
   subject?: string | null;
   grade?: string | null;
   duration_minutes?: number | null;
+  latest_status?: string | null;
+  quality_score?: number | null;
+  versions_count?: number;
   created_at: string;
 }
 
@@ -287,6 +305,49 @@ export async function listLessons(token: string): Promise<LessonSummary[]> {
   return (await res.json()) as LessonSummary[];
 }
 
+export async function getDashboardStats(token: string): Promise<DashboardStats> {
+  const res = await fetch(`${getApiV1()}/lessons/stats`, {
+    headers: { Authorization: `Bearer ${token}` },
+    cache: "no-store",
+  });
+  if (!res.ok) throw new ApiError(res.status, await parseError(res));
+  return (await res.json()) as DashboardStats;
+}
+
+export async function listGenerations(token: string): Promise<GenerationStatus[]> {
+  const res = await fetch(`${getApiV1()}/generations`, {
+    headers: { Authorization: `Bearer ${token}` },
+    cache: "no-store",
+  });
+  if (!res.ok) throw new ApiError(res.status, await parseError(res));
+  return (await res.json()) as GenerationStatus[];
+}
+
+export async function getCurriculumSummary(): Promise<CurriculumSummary> {
+  const res = await fetch(`${getApiV1()}/curriculum/summary`, {
+    cache: "no-store",
+  });
+  if (!res.ok) throw new ApiError(res.status, await parseError(res));
+  return (await res.json()) as CurriculumSummary;
+}
+
+export async function saveLessonContent(
+  token: string,
+  lessonId: string,
+  content: Partial<LessonContent>,
+): Promise<LessonVersion> {
+  const res = await fetch(`${getApiV1()}/lessons/${lessonId}/content`, {
+    method: "PATCH",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ content }),
+  });
+  if (!res.ok) throw new ApiError(res.status, await parseError(res));
+  return (await res.json()) as LessonVersion;
+}
+
 export async function updateLesson(
   token: string,
   lessonId: string,
@@ -308,7 +369,7 @@ export async function regenerateSection(
   token: string,
   lessonId: string,
   sectionId: string,
-): Promise<GenerateResponse> {
+): Promise<GenerateResponse | LessonVersion> {
   const res = await fetch(
     `${getApiV1()}/lessons/${lessonId}/sections/${encodeURIComponent(sectionId)}/regenerate`,
     {
@@ -317,7 +378,7 @@ export async function regenerateSection(
     },
   );
   if (!res.ok) throw new ApiError(res.status, await parseError(res));
-  return (await res.json()) as GenerateResponse;
+  return (await res.json()) as GenerateResponse | LessonVersion;
 }
 
 export interface ExportResult {

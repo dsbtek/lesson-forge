@@ -109,12 +109,24 @@ class GenerationStatus(BaseModel):
 
     id: uuid.UUID
     lesson_id: uuid.UUID
+    lesson_title: str | None = None
     status: str
     revision: int
     quality_score: float | None = None
     error: str | None = None
     started_at: datetime | None = None
     completed_at: datetime | None = None
+
+
+class DashboardStats(BaseModel):
+    total_lessons: int = 0
+    ready_lessons: int = 0
+    avg_quality_score: float | None = None
+    total_exports: int = 0
+
+
+class LessonContentUpdate(BaseModel):
+    content: dict[str, Any]
 
 
 class LessonVersionRead(BaseModel):
@@ -135,6 +147,9 @@ class LessonRead(BaseModel):
     subject: str | None = None
     grade: str | None = None
     duration_minutes: int | None = None
+    latest_status: str | None = None
+    quality_score: float | None = None
+    versions_count: int = 0
     created_at: datetime
 
 

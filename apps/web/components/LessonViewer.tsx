@@ -18,6 +18,7 @@ interface Props {
   token?: string;
   onSelectVersion?: (v: LessonVersion) => void;
   onRegenerated?: (resp: GenerateResponse) => void;
+  onVersionCreated?: (v: LessonVersion) => void;
   onLessonUpdated?: () => void;
   onReset: () => void;
 }
@@ -49,6 +50,7 @@ export default function LessonViewer({
   token,
   onSelectVersion,
   onRegenerated,
+  onVersionCreated,
   onLessonUpdated,
   onReset,
 }: Props) {
@@ -139,14 +141,19 @@ export default function LessonViewer({
   };
 
   const handleRegenerateSection = async (sectionId: string) => {
-    if (!token || !lessonId || !onRegenerated) return;
+    if (!token || !lessonId) return;
     setRegenSectionId(sectionId);
     setActionError(null);
     try {
       const resp = await regenerateSection(token, lessonId, sectionId);
-      onRegenerated(resp);
+      if ("content" in resp) {
+        onVersionCreated?.(resp);
+      } else {
+        onRegenerated?.(resp);
+      }
     } catch (err) {
       setActionError(err instanceof Error ? err.message : String(err));
+    } finally {
       setRegenSectionId(null);
     }
   };

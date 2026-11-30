@@ -9,11 +9,17 @@ import LessonForm from "@/components/LessonForm";
 import LessonViewer from "@/components/LessonViewer";
 import Sidebar, { type WorkspaceView } from "@/components/Sidebar";
 import {
+  getCurriculumSummary,
+  getDashboardStats,
   getHealth,
   getLessonVersions,
   getMe,
+  listGenerations,
   listLessons,
+  type CurriculumSummary,
+  type DashboardStats,
   type GenerateResponse,
+  type GenerationStatus,
   type HealthInfo,
   type LessonSummary,
   type LessonVersion,
@@ -85,6 +91,9 @@ export default function Home() {
   const [templatePrompt, setTemplatePrompt] = useState<string | undefined>(undefined);
 
   const [lessons, setLessons] = useState<LessonSummary[]>([]);
+  const [stats, setStats] = useState<DashboardStats | null>(null);
+  const [generations, setGenerations] = useState<GenerationStatus[]>([]);
+  const [curriculum, setCurriculum] = useState<CurriculumSummary | null>(null);
   const [loadingLessons, setLoadingLessons] = useState(false);
   const [lessonSearch, setLessonSearch] = useState("");
   const [subjectFilter, setSubjectFilter] = useState("All");
@@ -104,8 +113,14 @@ export default function Home() {
   const refreshLessons = useCallback(async (token: string) => {
     setLoadingLessons(true);
     try {
-      const list = await listLessons(token);
+      const [list, dashStats, genList] = await Promise.all([
+        listLessons(token),
+        getDashboardStats(token).catch(() => null),
+        listGenerations(token).catch(() => []),
+      ]);
       setLessons(list);
+      if (dashStats) setStats(dashStats);
+      setGenerations(genList);
     } catch {
       // Non-fatal
     } finally {
@@ -115,6 +130,7 @@ export default function Home() {
 
   useEffect(() => {
     getHealth().then(setHealth);
+    getCurriculumSummary().then(setCurriculum).catch(() => {});
     const saved = window.localStorage.getItem(TOKEN_STORAGE_KEY);
     if (!saved) return;
     getMe(saved)
@@ -340,7 +356,7 @@ export default function Home() {
                   </div>
                   <div>
                     <strong className="block text-[25px] leading-tight text-[#111536]">
-                      {lessons.length}
+                      {stats?.total_lessons ?? lessons.length}
                     </strong>
                     <span className="text-xs text-[#65708f]">Lessons created</span>
                   </div>
@@ -352,11 +368,9 @@ export default function Home() {
                   </div>
                   <div>
                     <strong className="block text-[25px] leading-tight text-[#111536]">
-                      {health?.llmEnabled ? "Live" : "Stub"}
+                      {stats?.ready_lessons ?? lessons.filter((l) => l.latest_status === "Ready").length}
                     </strong>
-                    <span className="text-xs text-[#65708f]">
-                      {health?.llmModel || "AI Engine"}
-                    </span>
+                    <span className="text-xs text-[#65708f]">Ready to teach</span>
                   </div>
                 </div>
 
@@ -366,26 +380,25 @@ export default function Home() {
                   </div>
                   <div>
                     <strong className="block text-[25px] leading-tight text-[#111536]">
-                      {health?.ragEnabled ? "Hybrid" : "Seed"}
+                      {stats?.avg_quality_score != null
+                        ? `${Math.round(stats.avg_quality_score * 100)}%`
+                        : "—"}
                     </strong>
-                    <span className="text-xs text-[#65708f]">Curriculum RAG</span>
+                    <span className="text-xs text-[#65708f]">Average quality score</span>
                   </div>
                 </div>
 
-                <Link
-                  href="/studio"
-                  className="flex items-center gap-3 rounded-[17px] border border-[#e4e7f7] bg-white p-[18px] shadow-[0_8px_24px_rgba(42,42,108,0.06)] hover:border-[#5140e8] transition"
-                >
+                <div className="flex items-center gap-3 rounded-[17px] border border-[#e4e7f7] bg-white p-[18px] shadow-[0_8px_24px_rgba(42,42,108,0.06)]">
                   <div className="grid h-[42px] w-[42px] place-items-center rounded-[13px] bg-[#e5f1ff] text-xl text-[#2372cf]">
-                    🎥
+                    ⇩
                   </div>
                   <div>
-                    <strong className="block text-[20px] leading-tight text-[#111536]">
-                      Studio
+                    <strong className="block text-[25px] leading-tight text-[#111536]">
+                      {stats?.total_exports ?? 0}
                     </strong>
-                    <span className="text-xs text-[#65708f]">Virtual Glass Board</span>
+                    <span className="text-xs text-[#65708f]">Exports generated</span>
                   </div>
-                </Link>
+                </div>
               </div>
 
               {/* 2-Column Main Layout */}
@@ -696,6 +709,11 @@ export default function Home() {
               lessonId={activeLessonId || undefined}
               token={sessionToken || undefined}
               onSelectVersion={(v) => setActiveLesson(v)}
+              onVersionCreated={(v) => {
+                setActiveLesson(v);
+                setActiveVersions((prev) => [v, ...prev]);
+                notify(`Updated section saved as v${v.version}!`);
+              }}
               onRegenerated={(resp) => {
                 setCurrentGen(resp);
                 setActiveLesson(null);
@@ -768,45 +786,31 @@ export default function Home() {
 
               <div className="grid grid-cols-1 lg:grid-cols-[1.7fr_0.8fr] gap-[18px]">
                 <div className="rounded-[17px] border border-[#e4e7f7] bg-white p-5 shadow-[0_8px_24px_rgba(42,42,108,0.06)] divide-y divide-[#edf0fa]">
-                  <h2 className="text-[19px] font-bold text-[#111536] pb-3">
-                    Standards frameworks
-                  </h2>
-                  {[
-                    {
-                      name: "NERDC Nigerian Curriculum",
-                      desc: "Primary, JSS, and SSS PDFs ingested into pgvector",
-                      badge: health?.ragEnabled ? "Active in RAG" : "Available",
-                      green: Boolean(health?.ragEnabled),
-                    },
-                    {
-                      name: "NGSS",
-                      desc: "Next Generation Science Standards · Science",
-                      badge: "Seeded",
-                      green: true,
-                    },
-                    {
-                      name: "Common Core",
-                      desc: "English Language Arts and Mathematics",
-                      badge: "Seeded",
-                      green: true,
-                    },
-                  ].map((fw) => (
-                    <div key={fw.name} className="py-4">
-                      <div className="flex items-center justify-between">
-                        <b className="text-[#111536]">{fw.name}</b>
-                        <span
-                          className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${
-                            fw.green
-                              ? "bg-[#e0f6e9] text-[#087c4c]"
-                              : "bg-[#eef0f8] text-[#65708f]"
-                          }`}
-                        >
-                          {fw.badge}
+                  <div className="flex items-center justify-between pb-3">
+                    <h2 className="text-[19px] font-bold text-[#111536]">
+                      Ingested knowledge sources
+                    </h2>
+                    <span className="rounded-full bg-[#eeebff] px-2.5 py-1 text-[11px] font-bold text-[#4c3bd3]">
+                      {curriculum?.total_chunks ?? 0} chunks
+                    </span>
+                  </div>
+                  {curriculum?.sources?.length ? (
+                    curriculum.sources.map((src) => (
+                      <div key={src.source} className="py-3.5 flex items-center justify-between">
+                        <div>
+                          <b className="text-sm text-[#111536]">{src.source}</b>
+                          <p className="text-xs text-[#65708f]">Indexed in PostgreSQL + pgvector</p>
+                        </div>
+                        <span className="rounded-full bg-[#e0f6e9] px-2.5 py-1 text-[11px] font-bold text-[#087c4c]">
+                          {src.chunks} chunks
                         </span>
                       </div>
-                      <p className="mt-1 text-xs text-[#65708f]">{fw.desc}</p>
+                    ))
+                  ) : (
+                    <div className="py-6 text-xs text-[#65708f]">
+                      No curriculum chunks ingested yet. Run <code className="font-mono">make ingest</code> to index NERDC & seed standards.
                     </div>
-                  ))}
+                  )}
                 </div>
 
                 <div className="rounded-[17px] border border-[#e4e7f7] bg-white p-5 shadow-[0_8px_24px_rgba(42,42,108,0.06)] h-fit">
@@ -814,15 +818,15 @@ export default function Home() {
                   <div className="divide-y divide-[#edf0fa] text-xs">
                     <div className="flex justify-between py-2.5">
                       <span className="text-[#65708f]">Embedding model</span>
-                      <b>all-minilm-l6-v2</b>
+                      <b>{curriculum?.embedding_model || "all-minilm-l6-v2"}</b>
+                    </div>
+                    <div className="flex justify-between py-2.5">
+                      <span className="text-[#65708f]">Hybrid RAG</span>
+                      <b>{curriculum?.rag_enabled ? "Enabled" : "Disabled"}</b>
                     </div>
                     <div className="flex justify-between py-2.5">
                       <span className="text-[#65708f]">Retrieval mode</span>
                       <b>Dense + FTS (RRF)</b>
-                    </div>
-                    <div className="flex justify-between py-2.5">
-                      <span className="text-[#65708f]">Exact standard code</span>
-                      <b>Validated</b>
                     </div>
                   </div>
                 </div>
@@ -860,6 +864,50 @@ export default function Home() {
                   {currentGen ? "Open live workflow →" : "＋ Start new generation"}
                 </button>
               </div>
+
+              {generations.length > 0 && (
+                <div className="rounded-[17px] border border-[#e4e7f7] bg-white p-5 shadow-[0_8px_24px_rgba(42,42,108,0.06)]">
+                  <h2 className="text-[19px] font-bold text-[#111536] mb-3">Recent generation runs</h2>
+                  <div className="overflow-x-auto">
+                    <table className="w-full border-collapse min-w-[540px]">
+                      <thead>
+                        <tr className="border-b border-[#edf0fa] text-xs font-bold text-[#65708f]">
+                          <th className="py-2.5 px-2 text-left">Lesson</th>
+                          <th className="py-2.5 px-2 text-left">Status</th>
+                          <th className="py-2.5 px-2 text-left">Revisions</th>
+                          <th className="py-2.5 px-2 text-left">Score</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {generations.map((g) => (
+                          <tr key={g.id} className="border-b border-[#edf0fa] text-xs">
+                            <td className="py-2.5 px-2 font-semibold text-[#111536]">
+                              {g.lesson_title || g.lesson_id.slice(0, 8)}
+                            </td>
+                            <td className="py-2.5 px-2">
+                              <span
+                                className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                                  g.status === "completed"
+                                    ? "bg-[#e0f6e9] text-[#087c4c]"
+                                    : g.status === "failed"
+                                    ? "bg-[#ffe7ec] text-[#b62745]"
+                                    : "bg-[#fff1d6] text-[#946000]"
+                                }`}
+                              >
+                                {g.status}
+                              </span>
+                            </td>
+                            <td className="py-2.5 px-2 font-mono">{g.revision}</td>
+                            <td className="py-2.5 px-2 font-mono">
+                              {g.quality_score != null ? `${Math.round(g.quality_score * 100)}%` : "—"}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 

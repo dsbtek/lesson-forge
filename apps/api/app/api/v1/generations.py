@@ -8,6 +8,7 @@ from collections.abc import AsyncGenerator
 
 from fastapi import APIRouter, HTTPException, status
 from fastapi.responses import StreamingResponse
+from sqlalchemy import desc, select
 
 from app.api.deps import CurrentUser, DbSession
 from app.models import GenerationRun, Lesson
@@ -18,6 +19,34 @@ from app.services.redis import events_stream_key, get_redis
 router = APIRouter(prefix="/generations", tags=["generations"])
 
 _TERMINAL = {str(e) for e in TERMINAL_EVENTS}
+
+
+@router.get("", response_model=list[GenerationStatus])
+async def list_generations(db: DbSession, current_user: CurrentUser) -> list[GenerationStatus]:
+    """List the current teacher's recent generation runs for AI Activity."""
+    rows = await db.execute(
+        select(GenerationRun, Lesson.title)
+        .join(Lesson, GenerationRun.lesson_id == Lesson.id)
+        .where(Lesson.user_id == current_user.id)
+        .order_by(desc(GenerationRun.created_at))
+        .limit(25)
+    )
+    out: list[GenerationStatus] = []
+    for run, title in rows:
+        out.append(
+            GenerationStatus(
+                id=run.id,
+                lesson_id=run.lesson_id,
+                lesson_title=title,
+                status=run.status,
+                revision=run.revision,
+                quality_score=run.quality_score,
+                error=run.error,
+                started_at=run.started_at,
+                completed_at=run.completed_at,
+            )
+        )
+    return out
 
 
 async def _get_owned_run(
