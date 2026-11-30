@@ -40,6 +40,7 @@ function StudioInner() {
   const [roomInput, setRoomInput] = useState<string>(initialRoom || "STUDIO");
   const [wsConnected, setWsConnected] = useState(false);
   const [padCount, setPadCount] = useState(0);
+  const [scrollPage, setScrollPage] = useState(1);
   const [copiedUrl, setCopiedUrl] = useState(false);
 
   // Camera & Compositor state
@@ -211,12 +212,16 @@ function StudioInner() {
         const msg = JSON.parse(ev.data);
         if (msg.type === "state") {
           strokesRef.current = Array.isArray(msg.strokes) ? msg.strokes : [];
-          scrollYRef.current = Number(msg.scroll_y || 0);
+          const sy = Number(msg.scroll_y || 0);
+          scrollYRef.current = sy;
+          setScrollPage(Number((sy + 1).toFixed(1)));
           setPadCount(Number(msg.pad_count || 0));
         } else if (msg.type === "presence") {
           setPadCount(Number(msg.pad_count || 0));
         } else if (msg.type === "scroll_update") {
-          scrollYRef.current = Number(msg.scroll_y || 0);
+          const sy = Number(msg.scroll_y || 0);
+          scrollYRef.current = sy;
+          setScrollPage(Number((sy + 1).toFixed(1)));
         } else if (msg.type === "stroke_start") {
           strokesRef.current.push({
             id: msg.stroke_id,
@@ -234,6 +239,7 @@ function StudioInner() {
         } else if (msg.type === "clear") {
           strokesRef.current = [];
           scrollYRef.current = 0;
+          setScrollPage(1);
         }
       } catch {
         // Ignore malformed packets
@@ -507,6 +513,9 @@ function StudioInner() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <span className="rounded-lg border border-slate-700 bg-slate-800/80 px-2.5 py-1.5 font-mono text-[11px] text-slate-300">
+              Page {scrollPage}
+            </span>
             <button
               type="button"
               onClick={downloadSnapshot}
