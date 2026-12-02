@@ -43,6 +43,7 @@ export function PadSurface({
         theme={theme}
         background={background}
         toolbarPosition="bottom"
+        toolbarMode="drawer"
         headerStart={headerStart}
         headerEnd={
           <>

@@ -19,6 +19,7 @@ export interface WhiteboardProps {
   background?: BackgroundStyle;
   theme?: ThemeId;
   toolbarPosition?: "top" | "bottom" | "left";
+  toolbarMode?: "bar" | "drawer";
   initialScene?: BoardElement[];
   onChange?: (elements: BoardElement[]) => void;
   onSessionEnded?: (reason?: string) => void;
@@ -35,6 +36,7 @@ export function Whiteboard({
   background = "dots",
   theme = "light",
   toolbarPosition = "top",
+  toolbarMode = "bar",
   initialScene,
   onChange,
   onSessionEnded,
@@ -195,6 +197,7 @@ export function Whiteboard({
           controller={controller}
           tools={tools}
           position={toolbarPosition}
+          mode={toolbarMode}
           stencilsOpen={stencilsOpen}
           onToggleStencils={() => setStencilsOpen((o) => !o)}
           styleOpen={styleOpen}
@@ -202,11 +205,25 @@ export function Whiteboard({
         />
       )}
 
-      {!readOnly && styleOpen && <StylePanel controller={controller} />}
+      {!readOnly && styleOpen && (
+        <div
+          className={
+            toolbarPosition === "bottom"
+              ? "gb-style-panel-wrap--bottom"
+              : undefined
+          }
+        >
+          <StylePanel
+            controller={controller}
+            position={toolbarPosition === "bottom" ? "bottom" : "top"}
+          />
+        </div>
+      )}
 
       {!readOnly && stencils !== false && stencilsOpen && (
         <StencilPicker
           controller={controller}
+          position={toolbarPosition === "bottom" ? "bottom" : "top"}
           stencils={Array.isArray(stencils) ? stencils : undefined}
           onPicked={() => setStencilsOpen(false)}
         />

@@ -23,9 +23,18 @@ const FILL_COLORS: (string | null)[] = [
   "#f3e8ff",
 ];
 
-export function StylePanel({ controller }: { controller: BoardController }) {
+export function StylePanel({
+  controller,
+  position = "top",
+}: {
+  controller: BoardController;
+  position?: "top" | "bottom";
+}) {
   return (
-    <div className="gb-panel gb-style-panel" aria-label="Style options">
+    <div
+      className={`gb-panel gb-style-panel ${position === "bottom" ? "gb-style-panel--bottom" : ""}`}
+      aria-label="Style options"
+    >
       <div>
         <div className="gb-section-label">Stroke</div>
         <div className="gb-swatch-row">

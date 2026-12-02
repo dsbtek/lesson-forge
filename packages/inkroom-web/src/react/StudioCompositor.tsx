@@ -72,6 +72,7 @@ export function StudioCompositor({
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordedChunksRef = useRef<Blob[]>([]);
   const streamRef = useRef<MediaStream | null>(null);
+  const cameraReqRef = useRef(0);
 
   useEffect(() => {
     setRoomInput(roomId);
@@ -113,31 +114,55 @@ export function StudioCompositor({
   }, [activeCueIndex, cues]);
 
   const startCamera = useCallback(async () => {
+    const reqId = ++cameraReqRef.current;
     setCameraError(null);
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setCameraError("Webcam API unavailable in this browser context.");
+      return;
+    }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: "user" },
-        audio: true,
+        audio: false,
       });
-      streamRef.current = stream;
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        await videoRef.current.play();
+      if (reqId !== cameraReqRef.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
       }
-      setCameraActive(true);
+      streamRef.current?.getTracks().forEach((t) => t.stop());
+      streamRef.current = stream;
+      const video = videoRef.current;
+      if (video) {
+        video.srcObject = stream;
+        try {
+          await video.play();
+        } catch (playErr) {
+          if (reqId !== cameraReqRef.current) return;
+          throw playErr;
+        }
+      }
+      if (reqId === cameraReqRef.current) {
+        setCameraActive(true);
+      }
     } catch (err) {
-      setCameraError(err instanceof Error ? err.message : "Unable to access camera");
+      if (reqId === cameraReqRef.current) {
+        setCameraError(err instanceof Error ? err.message : "Unable to access camera");
+      }
     }
   }, []);
 
   const stopCamera = useCallback(() => {
+    cameraReqRef.current += 1;
     streamRef.current?.getTracks().forEach((t) => t.stop());
     streamRef.current = null;
     if (videoRef.current) videoRef.current.srcObject = null;
     setCameraActive(false);
   }, []);
 
-  useEffect(() => () => stopCamera(), [stopCamera]);
+  useEffect(() => {
+    void startCamera();
+    return () => stopCamera();
+  }, [startCamera, stopCamera]);
 
   // Compositor render loop
   useEffect(() => {
@@ -354,7 +379,18 @@ export function StudioCompositor({
       <div className="gb-studio-main">
         <div style={{ display: "flex", flexDirection: "column", gap: 10, minWidth: 0 }}>
           <div className="gb-studio-stage">
-            <video ref={videoRef} muted playsInline style={{ display: "none" }} />
+            <video
+              ref={videoRef}
+              muted
+              playsInline
+              style={{
+                position: "absolute",
+                width: 1,
+                height: 1,
+                opacity: 0,
+                pointerEvents: "none",
+              }}
+            />
             <canvas
               ref={canvasRef}
               width={1280}

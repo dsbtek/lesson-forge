@@ -4,13 +4,23 @@ import { SYSTEM_DESIGN_STENCILS, type StencilDef } from "../core/render/stencils
 
 interface Props {
   controller: BoardController;
+  position?: "top" | "bottom";
   stencils?: StencilDef[];
   onPicked?: () => void;
 }
 
-export function StencilPicker({ controller, stencils = SYSTEM_DESIGN_STENCILS, onPicked }: Props) {
+export function StencilPicker({
+  controller,
+  position = "top",
+  stencils = SYSTEM_DESIGN_STENCILS,
+  onPicked,
+}: Props) {
   return (
-    <div className="gb-panel gb-stencil-picker" role="dialog" aria-label="System design stencils">
+    <div
+      className={`gb-panel gb-stencil-picker ${position === "bottom" ? "gb-stencil-picker--bottom" : ""}`}
+      role="dialog"
+      aria-label="System design stencils"
+    >
       {stencils.map((st) => (
         <button
           key={st.id}
