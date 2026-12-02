@@ -50,7 +50,6 @@ function rsEncode(data: number[], ecCount: number): number[] {
   return res.slice(data.length);
 }
 
-// Version 1..8 ECC-L capacities (single block for 1-5, 2 blocks for 6-8)
 const VERSIONS: {
   ver: number;
   size: number;
@@ -103,7 +102,6 @@ function placeAlignment(grid: number[][], reserved: boolean[][], r0: number, c0:
   }
 }
 
-// Precomputed 15-bit format info for ECC-L (01) and masks 0..7 (with BCH + XOR 0x5412)
 const FORMAT_L = [0x77c4, 0x72f3, 0x7daa, 0x789d, 0x662f, 0x6318, 0x6c41, 0x6976];
 const VERSION_INFO: Record<number, number> = {
   7: 0x07c94,
@@ -115,7 +113,6 @@ export function encodeQrMatrix(text: string): number[][] {
   const spec = VERSIONS.find((v) => bytes.length + 2 <= v.dataCap) ?? VERSIONS[VERSIONS.length - 1];
   const n = spec.size;
 
-  // Build bit stream (Byte mode 0100 + 8-bit length + payload + terminator + padding)
   const bits: number[] = [];
   const pushBits = (val: number, len: number) => {
     for (let i = len - 1; i >= 0; i--) bits.push((val >> i) & 1);
@@ -140,7 +137,6 @@ export function encodeQrMatrix(text: string): number[][] {
     padIdx++;
   }
 
-  // Split into blocks & compute EC
   const blockLen = Math.floor(spec.dataCap / spec.blocks);
   const dataBlocks: number[][] = [];
   const ecBlocks: number[][] = [];
@@ -170,7 +166,6 @@ export function encodeQrMatrix(text: string): number[][] {
   placeFinder(grid, reserved, 0, n - 7);
   placeFinder(grid, reserved, n - 7, 0);
 
-  // Timing patterns
   for (let i = 8; i < n - 8; i++) {
     reserved[6][i] = true;
     reserved[i][6] = true;
@@ -178,14 +173,12 @@ export function encodeQrMatrix(text: string): number[][] {
     grid[i][6] = i % 2 === 0 ? 1 : 0;
   }
 
-  // Alignment patterns
   for (const r of spec.align) {
     for (const c of spec.align) {
       if (!reserved[r][c]) placeAlignment(grid, reserved, r, c);
     }
   }
 
-  // Dark module & reserve format strips
   reserved[n - 8][8] = true;
   grid[n - 8][8] = 1;
   for (let i = 0; i < 9; i++) {
@@ -199,7 +192,6 @@ export function encodeQrMatrix(text: string): number[][] {
     reserved[n - 1 - i][8] = true;
   }
 
-  // Version info for >= 7
   if (VERSION_INFO[spec.ver]) {
     const vInfo = VERSION_INFO[spec.ver];
     for (let i = 0; i < 18; i++) {
@@ -213,7 +205,6 @@ export function encodeQrMatrix(text: string): number[][] {
     }
   }
 
-  // Place data bits in zig-zag columns
   let bitIdx = 0;
   let up = true;
   for (let col = n - 1; col > 0; col -= 2) {
@@ -231,7 +222,6 @@ export function encodeQrMatrix(text: string): number[][] {
     up = !up;
   }
 
-  // Apply Mask 0 ((r + c) % 2 === 0)
   for (let r = 0; r < n; r++) {
     for (let c = 0; c < n; c++) {
       if (!reserved[r][c] && (r + c) % 2 === 0) {
@@ -240,18 +230,15 @@ export function encodeQrMatrix(text: string): number[][] {
     }
   }
 
-  // Write format info for mask 0 (ISO/IEC 18004: bit 14 is MSB at (8,0) & (n-1,8), bit 0 is LSB at (0,8) & (8,n-1))
   const fmt = FORMAT_L[0];
   for (let i = 0; i < 15; i++) {
     const bit = (fmt >> i) & 1;
-    // Copy 1: around top-left finder
     if (i <= 5) grid[i][8] = bit;
     else if (i === 6) grid[7][8] = bit;
     else if (i === 7) grid[8][8] = bit;
     else if (i === 8) grid[8][7] = bit;
     else grid[8][14 - i] = bit;
 
-    // Copy 2: bottom-left vertical (bits 14..8) + top-right horizontal (bits 7..0)
     if (i <= 7) grid[8][n - 1 - i] = bit;
     else grid[n - 1 - (14 - i)][8] = bit;
   }

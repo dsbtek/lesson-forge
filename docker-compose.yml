@@ -91,7 +91,8 @@ services:
     ports:
       - "8000:8000"
     volumes:
-      - ./apps/api:/app
+      - ./apps/api:/repo/apps/api
+      - ./packages/inkroom-server:/repo/packages/inkroom-server
       # Curriculum docs for RAG ingestion (`make ingest`); read-only.
       - ./knowledge:/knowledge:ro
     depends_on:
@@ -116,7 +117,8 @@ services:
     env_file:
       - .env
     volumes:
-      - ./apps/api:/app
+      - ./apps/api:/repo/apps/api
+      - ./packages/inkroom-server:/repo/packages/inkroom-server
       # Curriculum docs for RAG ingestion (`make ingest`); read-only.
       - ./knowledge:/knowledge:ro
     depends_on:
@@ -141,8 +143,10 @@ services:
     ports:
       - "3000:3000"
     volumes:
-      - ./apps/web:/app
-      - /app/node_modules   # keep container's installed modules
+      - ./apps/web:/repo/apps/web
+      - ./packages/inkroom-web:/repo/packages/inkroom-web
+      - /repo/apps/web/node_modules   # keep container's installed modules
+      - /repo/packages/inkroom-web/node_modules
     depends_on:
       - api
     restart: unless-stopped

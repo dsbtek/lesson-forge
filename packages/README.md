@@ -1,7 +1,8 @@
 # packages/
 
-Shared code intended to be reused across `apps/api` and `apps/web` (and future
-services) — e.g. shared TypeScript types generated from the API's OpenAPI schema,
-prompt templates, or a common eval harness.
+Shared, independently publishable packages in the LessonForge monorepo:
 
-Empty in Phase 1. Populated as shared concerns emerge.
+- `packages/inkroom-web` (`inkroom` on npm): Plug-and-play infinite-canvas collaborative diagramming & virtual glass board (`core` + `react` components + plain CSS).
+- `packages/inkroom-server` (`inkroom` on PyPI): FastAPI WebSocket relay, authoritative vector scene store, room-wide undo/redo, and pluggable auth/storage hooks.
+- `packages/PROTOCOL.md` & `packages/protocol-fixtures/`: Canonical Wire Protocol v2 specification and shared test fixtures.
+- `packages/RELEASING.md`: SemVer and release checklist.

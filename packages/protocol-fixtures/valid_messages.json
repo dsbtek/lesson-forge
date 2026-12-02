@@ -1,0 +1,83 @@
+[
+  {
+    "type": "hello",
+    "protocol": 2,
+    "client": { "name": "inkroom-web", "version": "0.1.0" }
+  },
+  {
+    "type": "element_begin",
+    "element": {
+      "id": "el_1",
+      "type": "shape",
+      "kind": "rect",
+      "x": 100,
+      "y": 120,
+      "w": 180,
+      "h": 90,
+      "rotation": 0,
+      "z": 1,
+      "stroke": { "color": "#1e293b", "width": 2, "dash": "solid", "opacity": 1 },
+      "fill": "#ffffff",
+      "label": "API Gateway",
+      "updatedAt": 1733150000000
+    }
+  },
+  {
+    "type": "element_patch",
+    "id": "el_free_1",
+    "append": [[10, 20, 0.5], [14, 25, 0.6]]
+  },
+  {
+    "type": "element_commit",
+    "id": "el_1"
+  },
+  {
+    "type": "elements_upsert",
+    "elements": [
+      {
+        "id": "el_arrow_1",
+        "type": "arrow",
+        "x": 280,
+        "y": 165,
+        "points": [[0, 0], [120, 0]],
+        "rotation": 0,
+        "z": 2,
+        "stroke": { "color": "#2563eb", "width": 2, "dash": "dashed", "opacity": 1 },
+        "fill": null,
+        "startHead": "none",
+        "endHead": "triangle",
+        "startBinding": { "elementId": "el_1", "anchor": "e" },
+        "endBinding": null,
+        "updatedAt": 1733150000100
+      }
+    ]
+  },
+  {
+    "type": "elements_delete",
+    "ids": ["el_1"]
+  },
+  {
+    "type": "undo"
+  },
+  {
+    "type": "redo"
+  },
+  {
+    "type": "clear"
+  },
+  {
+    "type": "viewport_update",
+    "x": -200,
+    "y": 50,
+    "zoom": 1.5
+  },
+  {
+    "type": "laser",
+    "x": 320,
+    "y": 240
+  },
+  {
+    "type": "cue_update",
+    "cue": { "title": "Step 1", "body": "Introduce load balancer" }
+  }
+]

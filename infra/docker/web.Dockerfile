@@ -1,11 +1,15 @@
 # LessonForge web image (Next.js, dev mode).
-# A production multi-stage build (next build/start) is a later-phase follow-up.
 FROM node:20-slim
 
-WORKDIR /app
+WORKDIR /repo/packages/inkroom-web
+COPY packages/inkroom-web/package.json packages/inkroom-web/package-lock.json* ./
+RUN npm install
+COPY packages/inkroom-web/ ./
+RUN npm run build
 
-# Install dependencies first for better layer caching. package-lock.json is
-# optional on first run; npm generates it inside the container.
+WORKDIR /repo/apps/web
+
+# Install dependencies first for better layer caching.
 COPY apps/web/package.json ./
 COPY apps/web/package-lock.json* ./
 RUN npm install

@@ -26,7 +26,11 @@ dependencies = [
     # RAG document loaders (imported lazily in app/rag/loaders.py).
     "pypdf>=5.1.0",
     "beautifulsoup4>=4.12.0",
+    "inkroom",
 ]
+
+[tool.uv.sources]
+inkroom = { path = "../../packages/inkroom-server", editable = true }
 
 [dependency-groups]
 dev = [

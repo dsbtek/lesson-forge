@@ -1,0 +1,34 @@
+[
+  {
+    "reason": "wrong_protocol_version",
+    "message": { "type": "hello", "protocol": 1 }
+  },
+  {
+    "reason": "unknown_message_type",
+    "message": { "type": "stroke_start", "x": 0.5, "y": 0.5 }
+  },
+  {
+    "reason": "invalid_color",
+    "message": {
+      "type": "element_begin",
+      "element": {
+        "id": "bad_color",
+        "type": "shape",
+        "kind": "rect",
+        "x": 0,
+        "y": 0,
+        "w": 100,
+        "h": 100,
+        "rotation": 0,
+        "z": 1,
+        "stroke": { "color": "javascript:alert(1)", "width": 2, "dash": "solid", "opacity": 1 },
+        "fill": null,
+        "updatedAt": 1733150000000
+      }
+    }
+  },
+  {
+    "reason": "non_finite_coordinate",
+    "message": { "type": "viewport_update", "x": 1e12, "y": 0, "zoom": 1 }
+  }
+]

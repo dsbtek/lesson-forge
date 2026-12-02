@@ -6,7 +6,7 @@ COMPOSE ?= docker compose
 .DEFAULT_GOAL := help
 
 .PHONY: help up down logs build ps migrate revision ingest api-shell psql redis-cli \
-        test fmt lint obs clean
+        test fmt lint obs clean gb-build gb-test gb-release-dry
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | \
@@ -62,3 +62,15 @@ obs: ## Start the stack + observability profile (prometheus, grafana)
 
 clean: ## Stop and remove containers AND volumes (destroys data)
 	$(COMPOSE) down -v
+
+gb-build: ## Build inkroom-web and inkroom-server packages
+	cd packages/inkroom-web && npm run build
+	cd packages/inkroom-server && uv build
+
+gb-test: ## Run tests & linters for inkroom packages
+	cd packages/inkroom-web && npm run typecheck && npm run lint && npm test
+	cd packages/inkroom-server && uv run ruff check . && uv run mypy src && uv run pytest -q
+
+gb-release-dry: ## Dry-run package publishing for inkroom
+	cd packages/inkroom-web && npm run prepublishOnly && npm publish --dry-run
+	cd packages/inkroom-server && uv build && uvx twine check dist/*

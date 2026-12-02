@@ -20,9 +20,10 @@ RUN apt-get update \
 # uv binary
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
 
-WORKDIR /app
+WORKDIR /repo/apps/api
 
 # Install dependencies first for better layer caching.
+COPY packages/inkroom-server /repo/packages/inkroom-server
 COPY apps/api/pyproject.toml ./
 COPY apps/api/uv.lock* ./
 RUN uv sync --no-install-project

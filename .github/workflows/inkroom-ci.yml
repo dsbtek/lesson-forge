@@ -1,0 +1,44 @@
+name: Inkroom CI
+
+on:
+  pull_request:
+    paths:
+      - "packages/**"
+      - ".github/workflows/inkroom-*"
+  push:
+    branches: [main]
+    paths:
+      - "packages/**"
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/inkroom-web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - run: npm install
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      - run: npm pack
+
+  server:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/inkroom-server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v4
+      - run: uv sync
+      - run: uv run ruff check .
+      - run: uv run mypy src
+      - run: uv run pytest -q
+      - run: uv build
+      - run: uvx twine check dist/*
