@@ -32,13 +32,13 @@ services:
   # ── Redis (cache, ARQ queue, event streams) ─────────────────
   redis:
     image: redis:7-alpine
-    command: ["redis-server", "--appendonly", "yes"]
+    command: [ "redis-server", "--appendonly", "yes" ]
     ports:
       - "${REDIS_HOST_PORT:-6380}:6379"
     volumes:
       - redisdata:/data
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: [ "CMD", "redis-cli", "ping" ]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -52,39 +52,20 @@ services:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
     ports:
-      - "9000:9000"   # S3 API
-      - "9001:9001"   # Web console
+      - "9000:9000" # S3 API
+      - "9001:9001" # Web console
     volumes:
       - miniodata:/data
     restart: unless-stopped
-
-  # ── One-shot: create the bucket, then exit ──────────────────
-  minio-init:
-    image: pgsty/mc:latest
-    depends_on:
-      - minio
-    environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
-      S3_BUCKET: ${S3_BUCKET:-lesson-forge}
-    entrypoint: >
-      /bin/sh -c "
-      until mc alias set local http://minio:9000 \"$$MINIO_ROOT_USER\" \"$$MINIO_ROOT_PASSWORD\" >/dev/null 2>&1; do
-        echo 'waiting for minio...'; sleep 1;
-      done;
-      mc mb --ignore-existing local/\"$$S3_BUCKET\";
-      echo 'bucket ready: '\"$$S3_BUCKET\";
-      "
-    restart: "no"
 
   # ── FastAPI application ─────────────────────────────────────
   api:
     build:
       context: .
       dockerfile: infra/docker/api.Dockerfile
-    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+    command: [ "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload" ]
     environment:
-      RUN_MIGRATIONS: "1"   # api owns schema migrations
+      RUN_MIGRATIONS: "1" # api owns schema migrations
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-forge}:${POSTGRES_PASSWORD:-forge}@${POSTGRES_HOST:-host.docker.internal}:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-lessonforge}
     env_file:
       - .env
@@ -110,9 +91,9 @@ services:
     build:
       context: .
       dockerfile: infra/docker/api.Dockerfile
-    command: ["arq", "app.workers.arq_worker.WorkerSettings"]
+    command: [ "arq", "app.workers.arq_worker.WorkerSettings" ]
     environment:
-      RUN_MIGRATIONS: "0"   # worker never migrates
+      RUN_MIGRATIONS: "0" # worker never migrates
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-forge}:${POSTGRES_PASSWORD:-forge}@${POSTGRES_HOST:-host.docker.internal}:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-lessonforge}
     env_file:
       - .env
@@ -136,7 +117,7 @@ services:
     build:
       context: .
       dockerfile: infra/docker/web.Dockerfile
-    command: ["npm", "run", "dev"]
+    command: [ "npm", "run", "dev" ]
     environment:
       NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
       NEXT_MOBILE_PAD_URL: ${NEXT_MOBILE_PAD_URL:-}
@@ -145,7 +126,7 @@ services:
     volumes:
       - ./apps/web:/repo/apps/web
       - ./packages/inkroom-web:/repo/packages/inkroom-web
-      - /repo/apps/web/node_modules   # keep container's installed modules
+      - /repo/apps/web/node_modules # keep container's installed modules
       - /repo/packages/inkroom-web/node_modules
     depends_on:
       - api
@@ -154,7 +135,7 @@ services:
   # ── Observability (opt-in: --profile observability) ─────────
   prometheus:
     image: prom/prometheus:latest
-    profiles: ["observability"]
+    profiles: [ "observability" ]
     volumes:
       - ./infra/docker/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
     ports:
@@ -164,7 +145,7 @@ services:
 
   grafana:
     image: grafana/grafana:latest
-    profiles: ["observability"]
+    profiles: [ "observability" ]
     environment:
       GF_SECURITY_ADMIN_USER: admin
       GF_SECURITY_ADMIN_PASSWORD: admin
